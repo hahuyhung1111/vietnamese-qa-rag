@@ -1,0 +1,26 @@
+# Core
+torch>=2.2
+transformers>=4.44
+datasets>=2.20
+accelerate>=0.33
+peft>=0.12
+bitsandbytes>=0.43
+sentence-transformers>=3.0
+faiss-cpu>=1.8
+
+# Tiếng Việt
+underthesea>=6.8
+py_vncorenlp>=0.1.4   # tách từ cho PhoBERT (cần Java)
+
+# Xử lý tài liệu
+pymupdf>=1.24
+beautifulsoup4>=4.12
+
+# Thí nghiệm và demo
+wandb>=0.17
+gradio>=4.40
+numpy
+pandas
+scikit-learn
+tqdm
+pyyaml

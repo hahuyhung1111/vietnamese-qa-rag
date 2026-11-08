@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Dữ liệu và trọng số lớn: KHÔNG đưa lên repo (dùng link tải ngoài)
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+checkpoints/
+outputs/
+indexes/
+*.bin
+*.safetensors
+*.pt
+*.ckpt
+*.faiss
+*.npy
+
+# Log
+wandb/
+runs/
+*.log
+
+# LaTeX build
+*.aux
+*.bbl
+*.blg
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.xdv
+
+# Khác
+.env
+.DS_Store
+*.docx

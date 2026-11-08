@@ -1,0 +1,70 @@
+# Phân công và kế hoạch 6 tuần
+
+## Nguyên tắc chia việc
+
+1. **Mỗi người có một phần huấn luyện mô hình riêng.** Cả ba đều có kết quả thí nghiệm của mình để viết báo cáo và trả lời vấn đáp.
+2. **Ghép nối qua interface cố định** (mục cuối). Ba phần chạy song song, không chờ nhau.
+3. **Review chéo code mỗi tuần.** Vấn đáp sẽ hỏi cả phần của bạn khác, và điểm vấn đáp dưới 4/10 sẽ chặn tổng điểm tối đa 5/10.
+4. **Mỗi người tự commit phần của mình.** Lịch sử commit đều đặn được tính vào điểm quá trình.
+
+## Vai trò
+
+### TV1: Extractive QA (reader)
+- Xử lý UIT-ViQuAD 2.0: tách từ cho PhoBERT, **căn lại vị trí span** sau khi tách từ, chia train/val/test.
+- Fine-tune **PhoBERT** và **XLM-R** cho extractive QA, có xử lý câu hỏi không có đáp án theo kiểu SQuAD 2.0.
+- **Tự cài:** hậu xử lý chọn span (start/end logits, giới hạn độ dài), sliding window cho đoạn dài, hàm EM/F1.
+- Ablation: PhoBERT và XLM-R, có hoặc không có tách từ, độ dài max_len/stride, ngưỡng no-answer.
+- Ghép vào RAG làm **reader trích xuất** (retriever + PhoBERT), một baseline để so với LLM sinh.
+
+### TV2: Kho tài liệu và retriever
+- Xây **kho đa miền**: Wikipedia (ViQuAD cùng bài nhiễu), pháp luật, quy chế đào tạo. Gồm làm sạch, chunking, metadata.
+- **Tự cài BM25** (so tokenize theo âm tiết và theo từ) và **hybrid bằng RRF**.
+- Dense: chạy zero-shot với embedding đa ngôn ngữ có sẵn, sau đó **tự huấn luyện bi-encoder** bằng contrastive loss với in-batch negatives (kiểu DPR) trên ViQuAD train.
+- Thêm reranker cross-encoder (mở rộng).
+- Đánh giá Recall@k, MRR **theo từng miền**. Ablation: kích thước chunk, k, trọng số hybrid.
+
+### TV3: LLM, LoRA, ảo giác, demo
+- Chọn LLM mã nguồn mở cỡ 1.5B–7B hỗ trợ tiếng Việt. Thiết kế prompt có trích dẫn nguồn [1], [2] và cho phép từ chối khi không có thông tin.
+- **QLoRA fine-tune** trên dữ liệu dạng (ngữ cảnh truy hồi, câu hỏi, câu trả lời) sinh từ ViQuAD train, gồm cả mẫu cần từ chối.
+- **Đánh giá ảo giác:** tỉ lệ trả lời bừa câu không có đáp án, độ trung thực so với ngữ cảnh (LLM-as-judge hoặc NLI), kèm chấm tay 100 mẫu.
+- Chatbot demo bằng Gradio, hiển thị câu trả lời kèm đoạn nguồn.
+
+### Việc chung
+- **Bộ test quy chế đào tạo:** mỗi người soạn khoảng 50 câu hỏi kèm đáp án và điều khoản nguồn. Đo độ đồng thuận chéo trên 30 câu.
+- Mỗi người viết phần báo cáo của mình. TV1 phụ trách ghép báo cáo LaTeX, TV3 phụ trách slide.
+
+## Kế hoạch theo tuần
+
+| Tuần | TV1 (QA) | TV2 (Retriever) | TV3 (LLM) | Nộp |
+|---|---|---|---|---|
+| 1 | Đọc PhoBERT, SQuAD 2.0; tải ViQuAD | Đọc BM25, DPR; thu thập kho | Đọc RAG, LoRA; chạy thử LLM trên Kaggle | **Proposal** |
+| 2 | Baseline XLM-R QA | BM25 tự cài cùng dense zero-shot | RAG baseline: BM25 + LLM zero-shot | |
+| 3 | PhoBERT QA, tách từ, căn span | Hybrid RRF; bắt đầu huấn luyện bi-encoder | Pipeline đánh giá câu trả lời | **Milestone** |
+| 4 | Ablation QA; ghép reader vào RAG | Fine-tune bi-encoder; ablation chunk | QLoRA fine-tune LLM | |
+| 5 | Phân tích lỗi QA | Reranker; phân tích theo miền | Đánh giá ảo giác; demo | Bản nháp |
+| 6 | Báo cáo | Báo cáo | Slide, demo | **Bản cuối** |
+
+## Interface giữa các phần
+
+**Kho tài liệu** `data/processed/corpus.jsonl`, mỗi dòng một chunk:
+```json
+{"id": "wiki_00123_3", "title": "...", "text": "...", "domain": "wiki|law|edu", "source": "url hoặc tên văn bản"}
+```
+
+**Bộ câu hỏi đánh giá** `data/processed/<domain>_eval.jsonl`:
+```json
+{"qid": "...", "question": "...", "answers": ["..."], "positive_ids": ["wiki_00123_3"], "is_impossible": false, "domain": "wiki"}
+```
+
+**Retriever** (`src/retrieval/`):
+```python
+class Retriever:
+    def retrieve(self, query: str, k: int = 10) -> list[tuple[str, float]]:  # [(chunk_id, score), ...]
+        ...
+```
+
+**Reader / Generator** (`src/qa/`, `src/generation/`):
+```python
+def answer(question: str, contexts: list[dict]) -> dict:  # {"answer": str, "cited_ids": [...]}
+    ...
+```

@@ -1,0 +1,114 @@
+% Proposal - Đề tài 10: Hỏi đáp tiếng Việt, extractive QA và RAG
+% Biên dịch bằng XeLaTeX hoặc LuaLaTeX (Overleaf: Menu > Compiler > XeLaTeX)
+\documentclass[11pt]{article}
+
+\usepackage[final]{acl}
+\usepackage{microtype}
+
+% Tiếng Việt (theo template acl_lualatex.tex chính thức)
+\usepackage{babel}
+\babelprovide[import, main]{vietnamese}
+\babelfont{rm}{TeXGyreTermesX}
+
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+
+\title{Hỏi đáp tiếng Việt trên kho tài liệu đa miền:\\
+từ Extractive QA đến Retrieval-Augmented Generation}
+
+\author{
+  Họ và tên 1 \\ MSSV: xxxxxxxx \And
+  Họ và tên 2 \\ MSSV: xxxxxxxx \And
+  Họ và tên 3 \\ MSSV: xxxxxxxx \\[4pt]
+  \multicolumn{3}{c}{Trường Đại học Công nghệ, ĐHQGHN \quad Nhóm XX, Đề tài 10}
+}
+
+\begin{document}
+\maketitle
+
+\section{Bài toán và động lực}
+
+Các mô hình ngôn ngữ lớn (LLM) trả lời trôi chảy nhưng không biết các tài liệu riêng như quy chế đào tạo hay văn bản pháp luật mới, và thường \emph{bịa} khi thiếu thông tin. Retrieval-Augmented Generation (RAG) \citep{lewis2020rag} giải quyết vấn đề này bằng cách truy hồi tài liệu liên quan trước rồi mới sinh câu trả lời dựa trên tài liệu đó. Với tiếng Việt, hai câu hỏi còn mở là: retriever nào phù hợp khi tài liệu thuộc nhiều miền khác nhau, và LLM nhỏ chạy được trên một GPU có trả lời trung thực với ngữ cảnh hay không.
+
+Nhóm xây dựng và so sánh hai hệ thống:
+\begin{itemize}
+  \setlength\itemsep{0pt}
+  \item \textbf{Extractive QA.} \emph{Đầu vào:} câu hỏi $q$ và đoạn văn $c$. \emph{Đầu ra:} đoạn trích $c_{i:j}$ là câu trả lời, hoặc nhãn ``không có đáp án''.
+  \item \textbf{RAG.} \emph{Đầu vào:} câu hỏi $q$ và kho tài liệu $\mathcal{D}$. \emph{Đầu ra:} câu trả lời sinh ra $a$ cùng danh sách đoạn nguồn được trích dẫn; hệ thống được phép từ chối khi kho không chứa thông tin.
+\end{itemize}
+
+\section{Dữ liệu}
+
+\textbf{UIT-ViQuAD 2.0} \citep{nguyen2020viquad, nguyen2022vimrc} gồm các câu hỏi trên đoạn văn Wikipedia tiếng Việt (bản 1.0 có hơn 23 nghìn cặp hỏi--đáp), bổ sung câu hỏi \emph{không có đáp án} theo kiểu SQuAD 2.0 \citep{rajpurkar2018squad2}. Bộ này dùng cho extractive QA. Vì tập test chính thức có thể không công khai nhãn, nhóm tách 10\% tập train làm validation và dùng tập dev chính thức làm test.
+
+\textbf{Kho tài liệu đa miền cho RAG} (Bảng~\ref{tab:corpus}) gồm ba miền có đặc điểm khác nhau, giúp so sánh retriever trong nhiều tình huống:
+\begin{itemize}
+  \setlength\itemsep{0pt}
+  \item \emph{Bách khoa:} toàn bộ đoạn văn của ViQuAD trộn thêm đoạn văn từ các bài Wikipedia tiếng Việt khác để làm nhiễu. Vì mỗi câu hỏi đã biết đoạn gốc nên có nhãn truy hồi tự động; câu hỏi không có đáp án dùng để đo ảo giác.
+  \item \emph{Pháp luật:} văn bản quy phạm pháp luật cùng bộ câu hỏi có nhãn điều luật liên quan của Zalo AI 2021 Legal Text Retrieval. Miền này có nhiều thuật ngữ và số hiệu điều khoản.
+  \item \emph{Giáo dục:} quy chế đào tạo của ĐHQGHN và Trường ĐH Công nghệ (PDF), chia theo Điều/Khoản. Nhóm tự soạn khoảng 150 câu hỏi kèm đáp án và điều khoản nguồn, kiểm tra chéo độ đồng thuận trên 30 câu.
+\end{itemize}
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\columnwidth}{@{}lXl@{}}
+\toprule
+\textbf{Miền} & \textbf{Nguồn} & \textbf{Nhãn đánh giá} \\
+\midrule
+Bách khoa & ViQuAD 2.0 + Wikipedia & Tự động (đoạn gốc, đáp án) \\
+Pháp luật & Zalo AI 2021 & Điều luật liên quan \\
+Giáo dục & Quy chế ĐHQGHN/UET & Tự soạn ($\sim$150 câu) \\
+\bottomrule
+\end{tabularx}
+\caption{Kho tài liệu đa miền dự kiến. Số lượng chính xác sẽ báo cáo ở milestone.}
+\label{tab:corpus}
+\end{table}
+
+\section{Phương pháp và baseline dự kiến}
+
+\textbf{Extractive QA.} Fine-tune PhoBERT \citep{nguyen2020phobert} và XLM-R \citep{conneau2020xlmr} với hai đầu dự đoán vị trí bắt đầu và kết thúc, tối ưu cross-entropy $\mathcal{L} = -\log p_{\text{start}}(i) - \log p_{\text{end}}(j)$; câu hỏi không có đáp án được gán vào token \texttt{[CLS]}. PhoBERT cần tách từ bằng VnCoreNLP \citep{vu2018vncorenlp}, nên phải căn lại vị trí span sau khi tách. \emph{Baseline:} XLM-R base.
+
+\textbf{Retriever.} (i) \emph{BM25} \citep{robertson2009bm25}, nhóm tự cài đặt và so sánh tokenize theo âm tiết với theo từ; đây là baseline truy hồi. (ii) \emph{Dense:} trước hết dùng zero-shot mô hình embedding đa ngôn ngữ BGE-M3 \citep{chen2024bgem3}, sau đó tự huấn luyện bi-encoder khởi tạo từ PhoBERT theo DPR \citep{karpukhin2020dpr} với hàm loss contrastive dùng in-batch negatives:
+\begin{equation*}
+\mathcal{L} = -\log \frac{\exp(\mathrm{sim}(q, p^{+}))}{\sum_{p \in \mathcal{B}} \exp(\mathrm{sim}(q, p))}.
+\end{equation*}
+(iii) \emph{Hybrid:} gộp thứ hạng bằng Reciprocal Rank Fusion \citep{cormack2009rrf}. (iv) Mở rộng: reranker cross-encoder.
+
+\textbf{Sinh câu trả lời.} Một LLM mã nguồn mở cỡ 1.5B--7B hỗ trợ tiếng Việt, lượng tử hóa 4-bit, với prompt yêu cầu chỉ dựa vào ngữ cảnh, trích dẫn nguồn và từ chối khi thiếu thông tin. \emph{Baseline:} BM25 cùng LLM zero-shot. Nhóm so sánh thêm với \emph{reader trích xuất} (retriever cùng mô hình QA ở trên). Mở rộng: fine-tune LLM bằng QLoRA \citep{hu2022lora, dettmers2023qlora} trên dữ liệu (ngữ cảnh, câu hỏi, câu trả lời) sinh từ ViQuAD train, có cả mẫu cần từ chối; demo chatbot bằng Gradio.
+
+\textbf{Phần tự cài đặt và phần dùng thư viện.} Nhóm tự cài BM25, RRF, vòng huấn luyện bi-encoder, hậu xử lý span QA, sinh dữ liệu LoRA và toàn bộ hàm đánh giá. Nhóm dùng HuggingFace Transformers/PEFT cho mô hình pretrained và FAISS cho tìm kiếm vector.
+
+\section{Đánh giá}
+
+\begin{itemize}
+  \setlength\itemsep{0pt}
+  \item \textbf{QA:} Exact Match và F1 mức token, báo cáo riêng cho câu có đáp án và câu không có đáp án.
+  \item \textbf{Truy hồi:} Recall@$k$ ($k\in\{1,5,10,20\}$) và MRR@10, báo cáo theo từng miền.
+  \item \textbf{Câu trả lời RAG:} EM/F1 so với đáp án chuẩn và độ chính xác của trích dẫn.
+  \item \textbf{Ảo giác:} tỉ lệ trả lời sai thay vì từ chối với câu không có đáp án; độ trung thực với ngữ cảnh theo kiểu RAGAs \citep{es2024ragas}, đối chiếu với chấm tay trên 100 mẫu.
+\end{itemize}
+Mọi thí nghiệm cố định seed, ghi log bằng Weights \& Biases; ablation gồm kích thước chunk, số đoạn $k$ đưa vào LLM, cách tokenize cho BM25, và có hay không có LoRA.
+
+\section{Phân công và tiến độ}
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\columnwidth}{@{}lX@{}}
+\toprule
+\textbf{TV} & \textbf{Phụ trách} \\
+\midrule
+TV1 & Extractive QA: xử lý ViQuAD, tách từ và căn span, fine-tune PhoBERT/XLM-R, reader trong RAG. \\
+TV2 & Kho đa miền, chunking, BM25, dense bi-encoder, hybrid, reranker, đánh giá truy hồi. \\
+TV3 & LLM và prompt, QLoRA, đánh giá ảo giác, chatbot demo. \\
+Chung & Soạn bộ test quy chế (mỗi người $\sim$50 câu), review chéo code, viết báo cáo. \\
+\bottomrule
+\end{tabularx}
+\caption{Phân công dự kiến.}
+\end{table}
+
+\textbf{Tiến độ.} Tuần 2: các baseline (XLM-R QA, BM25, RAG zero-shot). Tuần 3: PhoBERT QA, dense và hybrid (milestone). Tuần 4: huấn luyện bi-encoder, QLoRA, ablation. Tuần 5: reranker, đánh giá ảo giác, phân tích lỗi, demo. Tuần 6: báo cáo và slide. Phần cứng: GPU cá nhân và Kaggle (2$\times$T4 hoặc P100).
+
+\bibliography{references}
+
+\end{document}

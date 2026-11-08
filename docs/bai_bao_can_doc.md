@@ -24,7 +24,7 @@
 
 ---
 
-## TV1: Hà Huy Hưng (Extractive QA)
+## TV1: Trần Trung Hiếu (Extractive QA)
 
 | | Bài báo | Cần nắm gì |
 |---|---|---|
@@ -56,7 +56,7 @@
 
 ---
 
-## TV3: Trần Trung Hiếu (LLM, LoRA, ảo giác, demo)
+## TV3: Hà Huy Hưng (LLM, LoRA, ảo giác, demo)
 
 | | Bài báo | Cần nắm gì |
 |---|---|---|

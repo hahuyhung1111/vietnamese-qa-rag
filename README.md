@@ -9,7 +9,7 @@ Bài tập lớn môn Học sâu, **Đề tài 10: Hỏi đáp tiếng Việt, e
 | Thành viên | MSSV | Phụ trách chính |
 |---|---|---|
 | Hà Huy Hưng | 24022348 | LLM, LoRA, đánh giá ảo giác, demo  |
-| Nguyễn Bảo Duy | 24022330 | Kho tài liệu và retriever |
+| Nguyễn Bảo Duy | 24022312 | Kho tài liệu và retriever |
 | Trần Trung Hiếu | 24022330 | Extractive QA (reader) |
 
 Chi tiết phân công: [docs/phan_cong.md](docs/phan_cong.md) · Bài báo cần đọc: [docs/bai_bao_can_doc.md](docs/bai_bao_can_doc.md)

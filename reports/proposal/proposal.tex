@@ -29,13 +29,13 @@ từ Extractive QA đến Retrieval-Augmented Generation}
 
 \section{Bài toán}
 
-LLM trả lời trôi chảy nhưng không biết tài liệu riêng như quy chế đào tạo hay văn bản pháp luật, và thường \emph{bịa} khi thiếu thông tin. RAG \citep{lewis2020rag} khắc phục bằng cách truy hồi tài liệu liên quan rồi mới sinh câu trả lời. Nhóm xây dựng hai hệ thống. \textbf{(1) Extractive QA:} đầu vào là câu hỏi $q$ và đoạn văn $c$; đầu ra là đoạn trích $c_{i:j}$ hoặc nhãn ``không có đáp án''. \textbf{(2) RAG:} đầu vào là câu hỏi $q$ và kho tài liệu $\mathcal{D}$; đầu ra là câu trả lời sinh ra kèm các đoạn nguồn được trích dẫn, hệ thống được phép từ chối khi kho không có thông tin. Hai câu hỏi nghiên cứu chính: retriever nào phù hợp khi tài liệu thuộc nhiều miền khác nhau, và LLM nhỏ chạy trên một GPU có trả lời trung thực với ngữ cảnh hay không.
+LLM trả lời trôi chảy nhưng không nắm được tài liệu chuyên ngành như văn bản pháp luật, và thường \emph{bịa} khi thiếu thông tin. RAG \citep{lewis2020rag} khắc phục bằng cách truy hồi tài liệu liên quan rồi mới sinh câu trả lời. Nhóm xây dựng hai hệ thống. \textbf{(1) Extractive QA:} đầu vào là câu hỏi $q$ và đoạn văn $c$; đầu ra là đoạn trích $c_{i:j}$ hoặc nhãn ``không có đáp án''. \textbf{(2) RAG:} đầu vào là câu hỏi $q$ và kho tài liệu $\mathcal{D}$; đầu ra là câu trả lời sinh ra kèm các đoạn nguồn được trích dẫn, hệ thống được phép từ chối khi kho không có thông tin. Hai câu hỏi nghiên cứu chính: retriever nào phù hợp với từng miền tài liệu có đặc điểm khác nhau, và LLM nhỏ chạy trên một GPU có trả lời trung thực với ngữ cảnh hay không.
 
 \section{Dữ liệu}
 
 \textbf{UIT-ViQuAD 2.0} \citep{nguyen2020viquad, nguyen2022vimrc} gồm khoảng 39 nghìn câu hỏi trên đoạn văn Wikipedia tiếng Việt, trong đó có câu \emph{không có đáp án} theo kiểu SQuAD 2.0 \citep{rajpurkar2018squad2}. Bộ này dùng cho extractive QA. Nếu tập test không có nhãn, nhóm tách 10\% tập train làm validation và dùng tập dev chính thức làm test.
 
-\textbf{Kho đa miền cho RAG} (Bảng~\ref{tab:corpus}). \emph{Bách khoa:} các đoạn văn của ViQuAD trộn thêm đoạn Wikipedia tiếng Việt khác làm nhiễu. Vì mỗi câu hỏi đã biết đoạn gốc nên có nhãn truy hồi tự động. \emph{Pháp luật:} khoảng 61 nghìn điều luật cùng bộ câu hỏi có nhãn điều luật liên quan (Zalo AI Legal Text Retrieval); miền này nhiều thuật ngữ và số hiệu điều khoản. \emph{Giáo dục:} quy chế đào tạo của ĐHQGHN và Bộ GD\&ĐT, chia theo Điều/Khoản; nhóm tự soạn khoảng 150 câu hỏi kèm đáp án và điều khoản nguồn.
+\textbf{Kho hai miền cho RAG} (Bảng~\ref{tab:corpus}), cả hai đều có sẵn nhãn truy hồi. \emph{Bách khoa:} các đoạn văn của ViQuAD trộn thêm đoạn Wikipedia tiếng Việt khác làm nhiễu; mỗi câu hỏi đã biết đoạn gốc nên có nhãn tự động. \emph{Pháp luật:} khoảng 61 nghìn điều luật cùng bộ câu hỏi có nhãn điều luật liên quan (Zalo AI Legal Text Retrieval). Hai miền bổ sung cho nhau: câu hỏi ViQuAD được viết khi nhìn đoạn văn nên trùng nhiều từ (thuận lợi cho BM25), còn câu hỏi pháp luật do người dùng đặt, diễn đạt khác văn bản và chứa nhiều thuật ngữ. Nếu kịp, nhóm thêm quy chế đào tạo ĐHQGHN làm kho cho chatbot demo.
 
 \begin{table}[t]
 \centering\small
@@ -45,10 +45,9 @@ LLM trả lời trôi chảy nhưng không biết tài liệu riêng như quy ch
 \midrule
 Bách khoa & ViQuAD 2.0 + Wikipedia & Đoạn gốc, đáp án \\
 Pháp luật & Zalo AI Legal & Điều luật liên quan \\
-Giáo dục & Quy chế ĐHQGHN, Bộ GD\&ĐT & Tự soạn ($\sim$150) \\
 \bottomrule
 \end{tabularx}
-\caption{Kho tài liệu đa miền dự kiến.}
+\caption{Kho tài liệu cho RAG.}
 \label{tab:corpus}
 \end{table}
 
@@ -64,13 +63,13 @@ Giáo dục & Quy chế ĐHQGHN, Bộ GD\&ĐT & Tự soạn ($\sim$150) \\
 
 \section{Đánh giá}
 
-\textbf{QA:} EM và F1, tách riêng câu có và không có đáp án. \textbf{Truy hồi:} Recall@$k$ ($k\in\{1,5,10,20\}$) và MRR@10 theo từng miền. \textbf{Câu trả lời RAG:} EM/F1 so với đáp án chuẩn và độ chính xác trích dẫn. \textbf{Ảo giác:} tỉ lệ trả lời bừa câu không có đáp án và độ trung thực với ngữ cảnh, đối chiếu với chấm tay 100 mẫu. Ablation: kích thước chunk, số đoạn $k$ đưa vào LLM, cách tokenize BM25, có/không LoRA. Mọi thí nghiệm cố định seed và ghi log bằng Weights \& Biases.
+\textbf{QA:} EM và F1, tách riêng câu có và không có đáp án. \textbf{Truy hồi:} Recall@$k$ ($k\in\{1,5,10,20\}$) và MRR@10 theo từng miền. \textbf{Câu trả lời RAG:} EM/F1 so với đáp án chuẩn trên ViQuAD; với pháp luật (không có đáp án ngắn) đo độ chính xác trích dẫn điều luật. \textbf{Ảo giác:} tỉ lệ trả lời bừa câu không có đáp án và độ trung thực với ngữ cảnh, đối chiếu với chấm tay 100 mẫu. Ablation: kích thước chunk, số đoạn $k$ đưa vào LLM, cách tokenize BM25, có/không LoRA. Mọi thí nghiệm cố định seed và ghi log bằng Weights \& Biases.
 
 \section{Phân công và tiến độ}
 
-\textbf{Hà Huy Hưng:} extractive QA (xử lý ViQuAD, fine-tune PhoBERT/XLM-R, reader trong RAG). \textbf{Nguyễn Bảo Duy:} kho đa miền, BM25, dense, hybrid, reranker, đánh giá truy hồi. \textbf{Trần Trung Hiếu:} LLM, LoRA, đánh giá ảo giác, demo. \textbf{Chung:} mỗi người soạn khoảng 50 câu hỏi quy chế, review chéo code, viết báo cáo.
+\textbf{Hà Huy Hưng:} extractive QA (xử lý ViQuAD, fine-tune PhoBERT/XLM-R, reader trong RAG). \textbf{Nguyễn Bảo Duy:} xây kho tài liệu, BM25, dense, hybrid, reranker, đánh giá truy hồi. \textbf{Trần Trung Hiếu:} LLM, LoRA, đánh giá ảo giác, demo. \textbf{Chung:} review chéo code hằng tuần, viết báo cáo.
 
-Tuần 2: baseline (XLM-R QA, BM25, RAG zero-shot). Tuần 3: PhoBERT, dense, hybrid (milestone). Tuần 4: bi-encoder, LoRA, ablation. Tuần 5: reranker, ảo giác, phân tích lỗi, demo. Tuần 6: báo cáo, slide. Phần cứng: GPU cá nhân và Kaggle.
+Tuần 2: baseline (XLM-R QA, BM25, RAG zero-shot). Tuần 3: PhoBERT, dense, hybrid (milestone). Tuần 4: bi-encoder, LoRA, ablation. Tuần 5: reranker, ảo giác, phân tích lỗi, demo (thêm quy chế nếu kịp). Tuần 6: báo cáo, slide. Phần cứng: GPU cá nhân và Kaggle. \textbf{Công cụ AI:} nhóm dùng Claude để hỗ trợ lập kế hoạch và soạn thảo proposal; nội dung đã được cả nhóm kiểm tra.
 
 \bibliography{references}
 

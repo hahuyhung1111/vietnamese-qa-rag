@@ -17,7 +17,7 @@
 - Ghép vào RAG làm **reader trích xuất** (retriever + PhoBERT), một baseline để so với LLM sinh.
 
 ### TV2: Nguyễn Bảo Duy (Kho tài liệu và retriever)
-- Xây **kho đa miền**: Wikipedia (ViQuAD cùng bài nhiễu), pháp luật, quy chế đào tạo. Gồm làm sạch, chunking, metadata.
+- Xây **kho hai miền**: Wikipedia (ViQuAD cùng bài nhiễu) và pháp luật (Zalo Legal). Gồm làm sạch, chunking, metadata.
 - **Tự cài BM25** (so tokenize theo âm tiết và theo từ) và **hybrid bằng RRF**.
 - Dense: chạy zero-shot với embedding đa ngôn ngữ có sẵn, sau đó **tự huấn luyện bi-encoder** bằng contrastive loss với in-batch negatives (kiểu DPR) trên ViQuAD train.
 - Thêm reranker cross-encoder (mở rộng).
@@ -30,7 +30,7 @@
 - Chatbot demo bằng Gradio, hiển thị câu trả lời kèm đoạn nguồn.
 
 ### Việc chung
-- **Bộ test quy chế đào tạo:** mỗi người soạn khoảng 50 câu hỏi kèm đáp án và điều khoản nguồn. Đo độ đồng thuận chéo trên 30 câu.
+- **(Mở rộng, nếu kịp) Kho quy chế đào tạo ĐHQGHN cho demo:** nếu dùng để đánh giá thì mỗi người soạn khoảng 30 câu hỏi kèm điều khoản nguồn.
 - Mỗi người viết phần báo cáo của mình. TV1 phụ trách ghép báo cáo LaTeX, TV3 phụ trách slide.
 
 ## Kế hoạch theo tuần

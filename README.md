@@ -45,7 +45,7 @@ Dữ liệu và trọng số mô hình **không** được đưa vào repo. Hư�
 |---|---|---|
 | Bách khoa | UIT-ViQuAD 2.0 cùng các bài Wikipedia tiếng Việt làm nhiễu | QA, nhãn truy hồi tự động, câu hỏi không có đáp án |
 | Pháp luật | Văn bản quy phạm pháp luật (Zalo AI Legal Text Retrieval) | Truy hồi theo miền chuyên ngành |
-| Giáo dục | Quy chế đào tạo ĐHQGHN, Bộ GD&ĐT | Bộ test tự soạn, demo chatbot |
+| Giáo dục (mở rộng, nếu kịp) | Quy chế đào tạo ĐHQGHN | Kho cho chatbot demo |
 
 **Link tải** (các bản trên HuggingFace đều là bản sao lại, không phải bản phát hành chính thức; cần kiểm tra license và số lượng khi tải):
 
@@ -56,7 +56,7 @@ Dữ liệu và trọng số mô hình **không** được đưa vào repo. Hư�
 | Zalo Legal (bản MTEB) | [GreenNode/zalo-ai-legal-text-retrieval-vn](https://huggingface.co/datasets/GreenNode/zalo-ai-legal-text-retrieval-vn) | Khoảng 61,4k điều luật, 818 câu hỏi kèm nhãn (qrels), license MIT |
 | Zalo Legal (nhiều câu hỏi hơn) | [another-symato/VMTEB-Zalo-legel-retrieval](https://huggingface.co/datasets/another-symato/VMTEB-Zalo-legel-retrieval) | Cùng kho 61,4k điều luật, khoảng 3,2k câu hỏi; không ghi license và README trống |
 | Quy chế đào tạo ĐHQGHN (QĐ 3626/QĐ-ĐHQGHN, 2022) | [Trang văn bản trên USSH](https://ussh.vnu.edu.vn/eng/van-ban/detail/Quy-che-dao-tao-dai-hoc-tai-Dai-hoc-Quoc-gia-Ha-Noi-Ap-dung-tu-khoa-QH-2022-X-19452/) | 9 chương, 51 điều, áp dụng từ khóa QH-2022. Tải PDF từ trang này hoặc hỏi Phòng Đào tạo UET |
-| Thông tư 08/2021/TT-BGDĐT (Quy chế đào tạo đại học) | [PDF trên vbpl.vn](https://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/147704/VanBanGoc_08-2021-TT-BGDĐT%20full.pdf) | Quy chế cấp Bộ, mở rộng miền giáo dục |
+| Thông tư 08/2021/TT-BGDĐT (Quy chế đào tạo đại học) | [PDF trên vbpl.vn](https://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/147704/VanBanGoc_08-2021-TT-BGDĐT%20full.pdf) | Quy chế cấp Bộ (mở rộng) |
 
 ## Tái tạo kết quả
 

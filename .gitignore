@@ -5,6 +5,8 @@ __pycache__/
 .venv/
 venv/
 .ipynb_checkpoints/
+.claude/
+.specify/
 
 # Dữ liệu và trọng số lớn: KHÔNG đưa lên repo (dùng link tải ngoài)
 data/raw/*

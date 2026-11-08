@@ -9,21 +9,21 @@
 
 ## Vai trò
 
-### TV1: Extractive QA (reader)
+### TV1: Hà Huy Hưng (Extractive QA, reader)
 - Xử lý UIT-ViQuAD 2.0: tách từ cho PhoBERT, **căn lại vị trí span** sau khi tách từ, chia train/val/test.
 - Fine-tune **PhoBERT** và **XLM-R** cho extractive QA, có xử lý câu hỏi không có đáp án theo kiểu SQuAD 2.0.
 - **Tự cài:** hậu xử lý chọn span (start/end logits, giới hạn độ dài), sliding window cho đoạn dài, hàm EM/F1.
 - Ablation: PhoBERT và XLM-R, có hoặc không có tách từ, độ dài max_len/stride, ngưỡng no-answer.
 - Ghép vào RAG làm **reader trích xuất** (retriever + PhoBERT), một baseline để so với LLM sinh.
 
-### TV2: Kho tài liệu và retriever
+### TV2: Nguyễn Bảo Duy (Kho tài liệu và retriever)
 - Xây **kho đa miền**: Wikipedia (ViQuAD cùng bài nhiễu), pháp luật, quy chế đào tạo. Gồm làm sạch, chunking, metadata.
 - **Tự cài BM25** (so tokenize theo âm tiết và theo từ) và **hybrid bằng RRF**.
 - Dense: chạy zero-shot với embedding đa ngôn ngữ có sẵn, sau đó **tự huấn luyện bi-encoder** bằng contrastive loss với in-batch negatives (kiểu DPR) trên ViQuAD train.
 - Thêm reranker cross-encoder (mở rộng).
 - Đánh giá Recall@k, MRR **theo từng miền**. Ablation: kích thước chunk, k, trọng số hybrid.
 
-### TV3: LLM, LoRA, ảo giác, demo
+### TV3: Trần Trung Hiếu (LLM, LoRA, ảo giác, demo)
 - Chọn LLM mã nguồn mở cỡ 1.5B–7B hỗ trợ tiếng Việt. Thiết kế prompt có trích dẫn nguồn [1], [2] và cho phép từ chối khi không có thông tin.
 - **QLoRA fine-tune** trên dữ liệu dạng (ngữ cảnh truy hồi, câu hỏi, câu trả lời) sinh từ ViQuAD train, gồm cả mẫu cần từ chối.
 - **Đánh giá ảo giác:** tỉ lệ trả lời bừa câu không có đáp án, độ trung thực so với ngữ cảnh (LLM-as-judge hoặc NLI), kèm chấm tay 100 mẫu.

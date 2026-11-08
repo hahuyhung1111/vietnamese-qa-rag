@@ -39,7 +39,14 @@ pip install -r requirements.txt
 
 ## Dữ liệu
 
-Dữ liệu và trọng số mô hình **không** được đưa vào repo. Hướng dẫn tải sẽ được bổ sung trong `scripts/`.
+Dữ liệu và trọng số mô hình **không** được đưa vào repo. Tải về bằng:
+
+```bash
+python scripts/download_data.py            # tải cả hai bộ vào data/raw/
+python scripts/download_data.py --only viquad
+```
+
+Kết quả: `data/raw/viquad/{train,validation,test}.jsonl` và `data/raw/zalo_legal/{corpus,queries,qrels_train,qrels_test}.jsonl` (tổng khoảng 165 MB).
 
 | Miền | Nguồn | Vai trò |
 |---|---|---|
@@ -51,10 +58,9 @@ Dữ liệu và trọng số mô hình **không** được đưa vào repo. Hư�
 
 | Dữ liệu | Link | Ghi chú |
 |---|---|---|
-| UIT-ViQuAD 2.0 | [taidng/UIT-ViQuAD2.0](https://huggingface.co/datasets/taidng/UIT-ViQuAD2.0) | `load_dataset("taidng/UIT-ViQuAD2.0")`. Train khoảng 28,5k, validation 3,8k, test 7,3k; có cột `is_impossible` và `plausible_answers`. Cần kiểm tra tập test có đáp án không |
+| UIT-ViQuAD 2.0 | [taidng/UIT-ViQuAD2.0](https://huggingface.co/datasets/taidng/UIT-ViQuAD2.0) | `load_dataset("taidng/UIT-ViQuAD2.0")`. Train 28.454 (9.216 câu không có đáp án), validation 3.814 (1.161). **Test 7.301 câu không có nhãn**, nên dùng validation làm test |
 | Wikipedia tiếng Việt | [wikimedia/wikipedia, `20231101.vi`](https://huggingface.co/datasets/wikimedia/wikipedia) | `load_dataset("wikimedia/wikipedia", "20231101.vi")`. Khoảng 1,29 triệu bài (~730 MB parquet); chỉ lấy một phần làm nhiễu. License CC BY-SA |
-| Zalo Legal (bản MTEB) | [GreenNode/zalo-ai-legal-text-retrieval-vn](https://huggingface.co/datasets/GreenNode/zalo-ai-legal-text-retrieval-vn) | Khoảng 61,4k điều luật, 818 câu hỏi kèm nhãn (qrels), license MIT |
-| Zalo Legal (nhiều câu hỏi hơn) | [another-symato/VMTEB-Zalo-legel-retrieval](https://huggingface.co/datasets/another-symato/VMTEB-Zalo-legel-retrieval) | Cùng kho 61,4k điều luật, khoảng 3,2k câu hỏi; không ghi license và README trống |
+| Zalo Legal | [GreenNode/zalo-ai-legal-text-retrieval-vn](https://huggingface.co/datasets/GreenNode/zalo-ai-legal-text-retrieval-vn) | **Dùng bản này.** 61.425 điều luật, 3.298 câu hỏi; qrels train 2.505 dòng, test 793 dòng. License MIT. Config `default` bị lỗi parquet, nên script tải thẳng file JSONL |
 | Quy chế đào tạo ĐHQGHN (QĐ 3626/QĐ-ĐHQGHN, 2022) | [Trang văn bản trên USSH](https://ussh.vnu.edu.vn/eng/van-ban/detail/Quy-che-dao-tao-dai-hoc-tai-Dai-hoc-Quoc-gia-Ha-Noi-Ap-dung-tu-khoa-QH-2022-X-19452/) | 9 chương, 51 điều, áp dụng từ khóa QH-2022. Tải PDF từ trang này hoặc hỏi Phòng Đào tạo UET |
 | Thông tư 08/2021/TT-BGDĐT (Quy chế đào tạo đại học) | [PDF trên vbpl.vn](https://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/147704/VanBanGoc_08-2021-TT-BGDĐT%20full.pdf) | Quy chế cấp Bộ (mở rộng) |
 

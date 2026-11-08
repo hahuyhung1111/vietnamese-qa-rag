@@ -21,7 +21,7 @@ từ Extractive QA đến Retrieval-Augmented Generation}
   Hà Huy Hưng \\ MSSV: 24022348 \And
   Nguyễn Bảo Duy \\ MSSV: xxxxxxxx \And
   Trần Trung Hiếu \\ MSSV: xxxxxxxx \\[4pt]
-  \multicolumn{3}{c}{Trường Đại học Công nghệ, ĐHQGHN \quad Nhóm XX, Đề tài 10}
+  \multicolumn{3}{c}{Trường Đại học Công nghệ, ĐHQGHN \quad Nhóm 8, Đề tài 10}
 }
 
 \begin{document}
@@ -33,9 +33,9 @@ LLM trả lời trôi chảy nhưng không nắm được tài liệu chuyên ng
 
 \section{Dữ liệu}
 
-\textbf{UIT-ViQuAD 2.0} \citep{nguyen2020viquad, nguyen2022vimrc} gồm khoảng 39 nghìn câu hỏi trên đoạn văn Wikipedia tiếng Việt, trong đó có câu \emph{không có đáp án} theo kiểu SQuAD 2.0 \citep{rajpurkar2018squad2}. Bộ này dùng cho extractive QA. Nếu tập test không có nhãn, nhóm tách 10\% tập train làm validation và dùng tập dev chính thức làm test.
+\textbf{UIT-ViQuAD 2.0} \citep{nguyen2020viquad, nguyen2022vimrc} gồm các câu hỏi trên đoạn văn Wikipedia tiếng Việt, có cả câu \emph{không có đáp án} theo kiểu SQuAD 2.0 \citep{rajpurkar2018squad2}. Phần có nhãn gồm 28.454 câu train và 3.814 câu dev, trong đó 10.377 câu không có đáp án. Tập test công khai (7.301 câu) không có nhãn, nên nhóm tách 10\% tập train làm validation và dùng tập dev chính thức làm test.
 
-\textbf{Kho hai miền cho RAG} (Bảng~\ref{tab:corpus}), cả hai đều có sẵn nhãn truy hồi. \emph{Bách khoa:} các đoạn văn của ViQuAD trộn thêm đoạn Wikipedia tiếng Việt khác làm nhiễu; mỗi câu hỏi đã biết đoạn gốc nên có nhãn tự động. \emph{Pháp luật:} khoảng 61 nghìn điều luật cùng bộ câu hỏi có nhãn điều luật liên quan (Zalo AI Legal Text Retrieval). Hai miền bổ sung cho nhau: câu hỏi ViQuAD được viết khi nhìn đoạn văn nên trùng nhiều từ (thuận lợi cho BM25), còn câu hỏi pháp luật do người dùng đặt, diễn đạt khác văn bản và chứa nhiều thuật ngữ. Nếu kịp, nhóm thêm quy chế đào tạo ĐHQGHN làm kho cho chatbot demo.
+\textbf{Kho hai miền cho RAG} (Bảng~\ref{tab:corpus}), cả hai đều có sẵn nhãn truy hồi. \emph{Bách khoa:} các đoạn văn của ViQuAD trộn thêm đoạn Wikipedia tiếng Việt khác làm nhiễu; mỗi câu hỏi đã biết đoạn gốc nên có nhãn tự động. \emph{Pháp luật:} 61.425 điều luật và 3.298 câu hỏi có nhãn điều luật liên quan (2.505 cặp train, 793 cặp test), lấy từ bộ Zalo AI Legal Text Retrieval. Hai miền bổ sung cho nhau: câu hỏi ViQuAD được viết khi nhìn đoạn văn nên trùng nhiều từ (thuận lợi cho BM25), còn câu hỏi pháp luật do người dùng đặt, diễn đạt khác văn bản và chứa nhiều thuật ngữ. Nếu kịp, nhóm thêm quy chế đào tạo ĐHQGHN làm kho cho chatbot demo.
 
 \begin{table}[t]
 \centering\small

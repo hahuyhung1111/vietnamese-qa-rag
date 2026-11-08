@@ -8,9 +8,9 @@ Bài tập lớn môn Học sâu, **Đề tài 10: Hỏi đáp tiếng Việt, e
 
 | Thành viên | MSSV | Phụ trách chính |
 |---|---|---|
-| Hà Huy Hưng | _MSSV_ | Extractive QA (reader) |
-| Nguyễn Bảo Duy | _MSSV_ | Kho tài liệu và retriever |
-| Trần Trung Hiếu | _MSSV_ | LLM, LoRA, đánh giá ảo giác, demo |
+| Hà Huy Hưng | 24022348 | LLM, LoRA, đánh giá ảo giác, demo  |
+| Nguyễn Bảo Duy | 24022330 | Kho tài liệu và retriever |
+| Trần Trung Hiếu | 24022330 | Extractive QA (reader) |
 
 Chi tiết phân công: [docs/phan_cong.md](docs/phan_cong.md) · Bài báo cần đọc: [docs/bai_bao_can_doc.md](docs/bai_bao_can_doc.md)
 
@@ -60,7 +60,7 @@ Kết quả: `data/raw/viquad/{train,validation,test}.jsonl` và `data/raw/zalo_
 |---|---|---|
 | UIT-ViQuAD 2.0 | [taidng/UIT-ViQuAD2.0](https://huggingface.co/datasets/taidng/UIT-ViQuAD2.0) | `load_dataset("taidng/UIT-ViQuAD2.0")`. Train 28.454 (9.216 câu không có đáp án), validation 3.814 (1.161). **Test 7.301 câu không có nhãn**, nên dùng validation làm test |
 | Wikipedia tiếng Việt | [wikimedia/wikipedia, `20231101.vi`](https://huggingface.co/datasets/wikimedia/wikipedia) | `load_dataset("wikimedia/wikipedia", "20231101.vi")`. Khoảng 1,29 triệu bài (~730 MB parquet); chỉ lấy một phần làm nhiễu. License CC BY-SA |
-| Zalo Legal | [GreenNode/zalo-ai-legal-text-retrieval-vn](https://huggingface.co/datasets/GreenNode/zalo-ai-legal-text-retrieval-vn) | **Dùng bản này.** 61.425 điều luật, 3.298 câu hỏi; qrels train 2.505 dòng, test 793 dòng. License MIT. Config `default` bị lỗi parquet, nên script tải thẳng file JSONL |
+| Zalo Legal | [GreenNode/zalo-ai-legal-text-retrieval-vn](https://huggingface.co/datasets/GreenNode/zalo-ai-legal-text-retrieval-vn) | **Dùng bản này.** 61.425 điều luật, 3.196 câu hỏi khác nhau (2.432 train, 788 test; file `queries.jsonl` có 3.298 dòng do trùng id, và 24 câu nằm ở cả train lẫn test nên phải loại). Chưa có validation, phải tự tách. License MIT. Config `default` bị lỗi parquet, nên script tải thẳng file JSONL |
 | Quy chế đào tạo ĐHQGHN (QĐ 3626/QĐ-ĐHQGHN, 2022) | [Trang văn bản trên USSH](https://ussh.vnu.edu.vn/eng/van-ban/detail/Quy-che-dao-tao-dai-hoc-tai-Dai-hoc-Quoc-gia-Ha-Noi-Ap-dung-tu-khoa-QH-2022-X-19452/) | 9 chương, 51 điều, áp dụng từ khóa QH-2022. Tải PDF từ trang này hoặc hỏi Phòng Đào tạo UET |
 | Thông tư 08/2021/TT-BGDĐT (Quy chế đào tạo đại học) | [PDF trên vbpl.vn](https://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/147704/VanBanGoc_08-2021-TT-BGDĐT%20full.pdf) | Quy chế cấp Bộ (mở rộng) |
 

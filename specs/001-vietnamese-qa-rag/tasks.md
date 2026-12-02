@@ -1,0 +1,239 @@
+# Tasks: Hệ thống Hỏi đáp Tiếng Việt Đa miền (Extractive QA & RAG)
+
+**Input**: Design documents from `/specs/001-vietnamese-qa-rag/`
+**Prerequisites**: [plan.md](./plan.md) (required), [spec.md](./spec.md) (required), [research.md](./research.md), [data-model.md](./data-model.md), [contracts/](./contracts/), [quickstart.md](./quickstart.md)
+**Tests**: Bao gồm kiểm thử hợp đồng (`tests/contract/`) và kiểm thử đơn vị (`tests/unit/`) kèm dữ liệu giả lập nhỏ (`tests/fixtures/`) để từng thành viên kiểm định độc lập phân hệ của mình trước khi ghép nối.
+**Organization**: Các tác vụ được phân tách theo 6 pha; trong đó Phase 3 (`[US1]`), Phase 4 (`[US2]`) và Phase 5 (`[US3]`) sở hữu tập tệp hoàn toàn rời nhau để 3 thành viên phát triển song song không phát sinh xung đột Git.
+
+## Format: `[ID] [P?] [Story?] Description`
+
+- **[P]**: Có thể thực thi song song (khác tệp đích, không phụ thuộc vào tác vụ chưa hoàn tất trong cùng chặng)
+- **[Story]**: Nhãn User Story (`[US1]`, `[US2]`, `[US3]`) — chỉ gắn cho các tác vụ thuộc Phase 3, Phase 4, Phase 5
+- Mọi tác vụ đều chỉ rõ đường dẫn tệp đích chính xác tính từ gốc kho mã nguồn
+
+## Path Conventions & Ownership Matrix (Zero Git Conflict)
+
+| Pha / Nhánh | Người phụ trách | Phạm vi tệp được phép chỉnh sửa |
+|---|---|---|
+| **Phase 1 & 2 (Setup + Foundational)** | Cả nhóm chốt chung trên `main` | `requirements.txt`, `pyproject.toml`, `.gitignore`, `src/runtime.py`, `src/retrieval/base.py`, `tests/__init__.py`, `tests/mocks.py`, `tests/fixtures/*` |
+| **Phase 3 — `[US1]` (P1)** | **Nguyễn Bảo Duy (TV2)** | `configs/{corpus,retrieval}.yaml`, `src/retrieval/{tokenizers,chunker,corpus_builder,bm25,dense,dpr_trainer,hybrid,reranker,__init__}.py`, `src/evaluation/retrieval_metrics.py`, `scripts/{build_corpus,train_dpr,eval_retrieval}.py`, `tests/{contract/test_retrieval_contract,unit/test_retrieval_unit}.py` |
+| **Phase 4 — `[US2]` (P1)** | **Trần Trung Hiếu (TV1)** | `configs/{qa_xlmr,qa_phobert}.yaml`, `src/qa/{span_alignment,sliding_window,data_utils,postprocess,trainer,reader,__init__}.py`, `src/evaluation/qa_metrics.py`, `scripts/{train_qa,eval_qa}.py`, `tests/{contract/test_qa_contract,unit/test_qa_unit}.py` |
+| **Phase 5 — `[US3]` (P2)** | **Hà Huy Hưng (TV3)** | `configs/{generation_qlora,demo}.yaml`, `src/generation/{prompts,citation_parser,qlora_dataset,qlora_trainer,generator,__init__}.py`, `src/evaluation/hallucination_metrics.py`, `src/demo/app.py`, `scripts/{build_qlora_data,train_qlora,eval_rag,run_demo}.py`, `tests/{contract/test_generation_contract,unit/test_generation_unit}.py` |
+| **Phase 6 (Integration & Polish)** | Cả nhóm ghép nối sau khi merge US1–US3 | `tests/contract/test_e2e_pipeline.py`, `scripts/reproduce_all.py`, `README.md` |
+
+---
+
+## Phase 1: Setup (Khởi tạo Khung Dự án & Phụ thuộc Dùng chung)
+
+**Purpose**: Chuẩn bị môi trường Python 3.11+, công cụ chạy kiểm thử `pytest` và quy tắc bảo vệ kho Git trước khi viết mã nguồn.
+
+- [ ] T001 Cập nhật danh sách thư viện cho Python 3.11+ (bổ sung `pytest>=8.0`, `sentencepiece>=0.2`, `protobuf>=4.25` phục vụ kiểm thử, `XLM-RoBERTa` và `mDeBERTa-v3` NLI) trong `requirements.txt`
+- [ ] T002 [P] Cấu hình `pytest` (`pythonpath = ["."]`, `testpaths = ["tests"]`) trong `pyproject.toml` và khởi tạo gói kiểm thử tại `tests/__init__.py`
+- [ ] T003 [P] Rà soát và củng cố quy tắc loại trừ dữ liệu (`data/raw/*`, `data/processed/*`), chỉ mục (`indexes/`), trọng số (`checkpoints/`, `outputs/`) đồng thời cho phép theo dõi `tests/fixtures/*.jsonl` trong `.gitignore`
+
+---
+
+## Phase 2: Foundational (Tiện ích YAML/Seed/W&B, Hợp đồng Giao tiếp & Dữ liệu Mẫu Giả lập)
+
+**Purpose**: Khóa cứng tiện ích cấu hình/seed/W&B, chữ ký giao tiếp liên phân hệ và bộ dữ liệu giả lập nhỏ để cả 3 thành viên test độc lập mà không phải chờ nhau.
+
+**⚠️ CRITICAL**: Toàn bộ Phase 2 PHẢI hoàn tất và merge vào nhánh chung trước khi tách nhánh làm song song Phase 3, Phase 4 và Phase 5.
+
+- [ ] T004 Cài đặt tiện ích nạp YAML (`load_config`), cố định đồng bộ hạt giống ngẫu nhiên (`set_seed` cho `random`, `numpy`, `torch`, `torch.cuda`, `transformers`), khởi tạo `wandb` (`init_wandb` hỗ trợ `online`/`offline`/`disabled`) và các hàm kiểm tra schema hợp đồng tuân thủ định nghĩa chuẩn tại `data-model.md` cho `CorpusChunk.id`, `CorpusChunk.title`, `CorpusChunk.text`, `CorpusChunk.domain`, `CorpusChunk.source`, `EvaluationSample.qid`, `EvaluationSample.question`, `EvaluationSample.answers`, `EvaluationSample.positive_ids`, `EvaluationSample.is_impossible`, `EvaluationSample.domain`, `GroundedAnswer.answer`, `GroundedAnswer.cited_ids` trong `src/runtime.py`
+- [ ] T005 [P] Định nghĩa `Protocol Retriever` với chữ ký cố định `retrieve(self, query: str, k: int = 10) -> list[tuple[str, float]]` và hàm `validate_retrieval_candidates` (trả về `[]` khi `query` rỗng, không trùng lặp ID, sắp xếp giảm dần theo điểm hữu hạn) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `RetrievalCandidate.chunk_id`, `RetrievalCandidate.score` trong `src/retrieval/base.py`
+- [ ] T006 [P] Tạo tệp kho tài liệu mẫu nhỏ đa miền (`wiki`, `law`, `edu`, gồm cả đoạn văn/điều luật dài nhiều khoản và dấu tiếng Việt chuẩn NFC) đúng hợp đồng `CorpusChunk` trong `tests/fixtures/mock_corpus.jsonl`
+- [ ] T007 [P] Tạo tệp câu hỏi đánh giá mẫu miền Bách khoa (bao phủ cả câu có đáp án `is_impossible=false` và câu không có đáp án `is_impossible=true`) đúng hợp đồng `EvaluationSample` trong `tests/fixtures/mock_wiki_eval.jsonl`
+- [ ] T008 [P] Tạo tệp câu hỏi đánh giá mẫu miền Pháp luật tham chiếu tới các mã điều luật trong kho mẫu đúng hợp đồng `EvaluationSample` trong `tests/fixtures/mock_law_eval.jsonl`
+- [ ] T009 Cài đặt các thành phần giả lập chuẩn hợp đồng (`load_mock_corpus`, `MockRetriever`, `MockExtractiveReader`, `MockGenerativeReader`) phục vụ phát triển và kiểm thử độc lập từng User Story trong `tests/mocks.py`
+
+**Checkpoint**: Khung dự án, tiện ích `src/runtime.py`, giao diện `src/retrieval/base.py` và bộ giả lập `tests/mocks.py` đã sẵn sàng — 3 thành viên bắt đầu triển khai song song Phase 3, Phase 4 và Phase 5 trên các nhánh riêng không đụng tệp.
+
+---
+
+## Phase 3: User Story 1 - Kho tài liệu đa miền & Hệ thống Truy hồi (Priority: P1 — Phụ trách: Nguyễn Bảo Duy) 🎯 MVP
+
+**Owner**: Nguyễn Bảo Duy (TV2)
+
+**Goal**: Chuẩn hóa kho tài liệu `corpus.jsonl` và các tập đánh giá `<domain>_eval.jsonl` chống trùng lặp/rò rỉ trên miền Bách khoa, Pháp luật (>60.000 điều luật) và mở rộng Giáo dục; hoàn thiện 4 cấp độ truy hồi qua giao diện `Retriever.retrieve(query, k)` cùng bộ chỉ số `Recall@1,5,10,20` và `MRR@10` tự cài đặt báo cáo tách biệt theo miền.
+
+**Independent Test**: Chạy `pytest tests/contract/test_retrieval_contract.py tests/unit/test_retrieval_unit.py` trên kho giả lập `tests/fixtures/`, sau đó chạy `scripts/build_corpus.py` và `scripts/eval_retrieval.py` xuất đầy đủ bảng `Recall@1/5/10/20` và `MRR@10` theo từng miền mà không cần bất kỳ mô-đun nào của US2 hay US3.
+
+### Tests cho User Story 1 (Viết trước, đảm bảo FAIL trước khi cài đặt) ⚠️
+
+- [ ] T010 [P] [US1] [Nguyễn Bảo Duy] Viết kiểm thử hợp đồng cho cấu trúc `corpus.jsonl`, `<domain>_eval.jsonl` và giao diện `Retriever.retrieve(query, k)` trên cả 4 cấp độ truy hồi (bao gồm trường hợp biên `query` rỗng/ký tự đặc biệt) trong `tests/contract/test_retrieval_contract.py`
+- [ ] T011 [P] [US1] [Nguyễn Bảo Duy] Viết kiểm thử đơn vị cho chỉ mục ngược & điểm BM25, hợp nhất thứ hạng Hybrid RRF, bảo toàn tiêu đề khi cắt đoạn dài, kiểm định chống rò rỉ dữ liệu và các hàm `Recall@1/5/10/20`, `MRR@10` trong `tests/unit/test_retrieval_unit.py`
+
+### Implementation cho User Story 1
+
+- [ ] T012 [P] [US1] [Nguyễn Bảo Duy] Tạo cấu hình chuẩn hóa kho tài liệu đa miền, tham số cắt đoạn (`chunk_size`, `chunk_overlap`), số lượng bài nhiễu Wikipedia và tỷ lệ tách `val` trong `configs/corpus.yaml`
+- [ ] T013 [P] [US1] [Nguyễn Bảo Duy] Tạo cấu hình siêu tham số cho BM25 (`k1`, `b`, `tokenizer`), Dense zero-shot (`BAAI/bge-m3`), Bi-encoder DPR (`vinai/phobert-base-v2`, `temperature`, `hard_negatives`), Hybrid RRF (`k_rrf`, `w_bm25`, `w_dense`) và Reranker (`BAAI/bge-reranker-v2-m3`) trong `configs/retrieval.yaml`
+- [ ] T014 [P] [US1] [Nguyễn Bảo Duy] Cài đặt mô-đun chuẩn hóa Unicode NFC và hai chế độ tách đơn vị từ tiếng Việt (`syllable` theo âm tiết và `word` qua `py_vncorenlp` kèm fallback `underthesea`) đầy đủ type hints trong `src/retrieval/tokenizers.py`
+- [ ] T015 [P] [US1] [Nguyễn Bảo Duy] Tự cài đặt từ đầu các hàm `recall_at_k`, `reciprocal_rank_at_k` và `evaluate_retrieval` báo cáo `Recall@1`, `Recall@5`, `Recall@10`, `Recall@20`, `MRR@10` tách biệt theo từng miền kèm docstring giải thích công thức toán học trong `src/evaluation/retrieval_metrics.py`
+- [ ] T016 [US1] [Nguyễn Bảo Duy] Cài đặt bộ phân đoạn văn bản dài (`chunker`) cho bài viết Wikipedia, điều luật Zalo Legal và chương/điều Quy chế đào tạo ĐHQGHN đảm bảo đính kèm và giữ nguyên tiêu đề gốc trên mọi đoạn con tuân thủ định nghĩa chuẩn tại `data-model.md` cho `CorpusChunk.title`, `CorpusChunk.text` trong `src/retrieval/chunker.py`
+- [ ] T017 [US1] [Nguyễn Bảo Duy] Cài đặt pipeline xây dựng `data/processed/corpus.jsonl` và các tập `wiki_{train_qa,val,test}.jsonl`, `law_{train,val,test}.jsonl`, `edu_eval.jsonl` (trộn bài nhiễu Wikipedia không trùng `title`, tách 10% `wiki_val` theo đơn vị bài viết, khử trùng lặp `queries` và loại bỏ 100% câu hỏi giao `train`/`test` trên Zalo Legal kèm `assert` chống rò rỉ) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `CorpusChunk.id`, `CorpusChunk.title`, `CorpusChunk.text`, `CorpusChunk.domain`, `CorpusChunk.source` và `EvaluationSample.qid`, `EvaluationSample.question`, `EvaluationSample.answers`, `EvaluationSample.positive_ids`, `EvaluationSample.is_impossible`, `EvaluationSample.domain` trong `src/retrieval/corpus_builder.py`
+- [ ] T018 [US1] [Nguyễn Bảo Duy] Tự cài đặt từ đầu lớp `BM25Retriever` (xây dựng inverted index, thống kê độ dài tài liệu, Robertson-Zaragoza IDF, công thức tính điểm BM25 đối chiếu tách âm tiết và tách từ, lưu/nạp chỉ mục) kèm docstring công thức toán học tuân thủ định nghĩa chuẩn tại `data-model.md` cho `RetrievalCandidate.chunk_id`, `RetrievalCandidate.score` trong `src/retrieval/bm25.py`
+- [ ] T019 [US1] [Nguyễn Bảo Duy] Cài đặt lớp `DenseRetriever` hỗ trợ cả chế độ zero-shot `BAAI/bge-m3` và mô hình hai nhánh DPR `vinai/phobert-base-v2` (chuẩn hóa L2 vector, lập và truy vấn chỉ mục `faiss.IndexFlatIP`) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `RetrievalCandidate.chunk_id`, `RetrievalCandidate.score` trong `src/retrieval/dense.py`
+- [ ] T020 [US1] [Nguyễn Bảo Duy] Tự cài đặt vòng lặp huấn luyện PyTorch cho Bi-encoder DPR khởi tạo từ `vinai/phobert-base-v2` với hàm mất mát **InfoNCE Contrastive Loss** kết hợp **in-batch negatives** và **BM25 hard negatives** (chạy `fp16` + `gradient_accumulation_steps` vừa 1 GPU T4 15 GB, ghi log `wandb`, kèm docstring công thức loss & chiều tensor) trong `src/retrieval/dpr_trainer.py`
+- [ ] T021 [P] [US1] [Nguyễn Bảo Duy] Tự cài đặt lớp `HybridRRFRetriever` hợp nhất thứ hạng nghịch đảo có trọng số ($k_{\text{rrf}}, w_{\text{bm25}}, w_{\text{dense}}$) kèm docstring công thức toán học tuân thủ định nghĩa chuẩn tại `data-model.md` cho `RetrievalCandidate.chunk_id`, `RetrievalCandidate.score` trong `src/retrieval/hybrid.py`
+- [ ] T022 [P] [US1] [Nguyễn Bảo Duy] Cài đặt lớp mở rộng `CrossEncoderReranker` dùng `BAAI/bge-reranker-v2-m3` chấm điểm lại tập ứng viên đầu với `fp16` tuân thủ định nghĩa chuẩn tại `data-model.md` cho `RetrievalCandidate.chunk_id`, `RetrievalCandidate.score` trong `src/retrieval/reranker.py`
+- [ ] T023 [US1] [Nguyễn Bảo Duy] Xuất giao diện công khai của phân hệ truy hồi trong `src/retrieval/__init__.py` và viết kịch bản CLI chuẩn hóa kho dữ liệu kèm kiểm định chống rò rỉ trong `scripts/build_corpus.py`
+- [ ] T024 [P] [US1] [Nguyễn Bảo Duy] Viết kịch bản CLI huấn luyện Bi-encoder DPR từ cấu hình YAML và lưu checkpoint vào `checkpoints/dpr/` trong `scripts/train_dpr.py`
+- [ ] T025 [US1] [Nguyễn Bảo Duy] Viết kịch bản CLI đánh giá so sánh 4 cấp độ truy hồi tách biệt theo từng miền và chạy khảo sát ablation (`chunk_size`, số lượng `k`, trọng số RRF, tách âm tiết vs tách từ) trong `scripts/eval_retrieval.py`
+
+**Checkpoint**: User Story 1 (Kho dữ liệu & Hệ thống Truy hồi) vận hành độc lập hoàn chỉnh, sẵn sàng cung cấp `corpus.jsonl`, `*_eval.jsonl` và `Retriever` cho toàn hệ thống.
+
+---
+
+## Phase 4: User Story 2 - Hỏi đáp trích xuất (Extractive QA) & Reader Baseline (Priority: P1 — Phụ trách: Trần Trung Hiếu)
+
+**Owner**: Trần Trung Hiếu (TV1)
+
+**Goal**: Chia tách dữ liệu UIT-ViQuAD 2.0 chống rò rỉ ngữ cảnh, tự cài đặt căn chỉnh offset span sau tách từ tiếng Việt, cửa sổ trượt có chồng lấp và hậu xử lý chọn span kèm ngưỡng `no-answer` kiểu SQuAD 2.0 cho `FacebookAI/xlm-roberta-base` và `vinai/phobert-base-v2`, tự cài `EM`/`F1` (HasAns/NoAns/Overall) và đóng gói qua `answer(question, contexts)` làm Extractive RAG cơ sở.
+
+**Independent Test**: Chạy `pytest tests/contract/test_qa_contract.py tests/unit/test_qa_unit.py` bằng `tests/mocks.py` và `tests/fixtures/mock_wiki_eval.jsonl`, sau đó chạy `scripts/train_qa.py` và `scripts/eval_qa.py` báo cáo đầy đủ `EM`/`F1` tách biệt 3 nhóm mà không phụ thuộc tiến độ của US1 hay US3.
+
+### Tests cho User Story 2 (Viết trước, đảm bảo FAIL trước khi cài đặt) ⚠️
+
+- [ ] T026 [P] [US2] [Trần Trung Hiếu] Viết kiểm thử hợp đồng cho hàm `answer(question, contexts)` của Extractive Reader trên dữ liệu giả lập (kiểm tra câu có đáp án, câu không có đáp án trả `cited_ids=[]`, `contexts` rỗng và câu hỏi rỗng) trong `tests/contract/test_qa_contract.py`
+- [ ] T027 [P] [US2] [Trần Trung Hiếu] Viết kiểm thử đơn vị cho thuật toán căn chỉnh offset span sau tách từ tiếng Việt, cửa sổ trượt (`max_len`/`stride`), hậu xử lý chọn span + ngưỡng `no-answer` SQuAD 2.0 và các hàm `EM`/`F1` tự cài đặt trong `tests/unit/test_qa_unit.py`
+
+### Implementation cho User Story 2
+
+- [ ] T028 [P] [US2] [Trần Trung Hiếu] Tạo cấu hình huấn luyện và suy luận cho mô hình baseline đa ngôn ngữ `FacebookAI/xlm-roberta-base` (`word_segment: false`, `max_len: 384`, `stride: 128`) trong `configs/qa_xlmr.yaml`
+- [ ] T029 [P] [US2] [Trần Trung Hiếu] Tạo cấu hình huấn luyện và suy luận cho mô hình chính `vinai/phobert-base-v2` (`word_segment: true`, `max_len: 256`, `stride: 64`) trong `configs/qa_phobert.yaml`
+- [ ] T030 [P] [US2] [Trần Trung Hiếu] Tự cài đặt từ đầu hàm chuẩn hóa đáp án tiếng Việt (`normalize_vietnamese_answer`), `compute_exact_match`, `compute_f1` và `evaluate_qa` báo cáo riêng `overall`, `has_ans`, `no_ans` kèm docstring công thức toán học trong `src/evaluation/qa_metrics.py`
+- [ ] T031 [P] [US2] [Trần Trung Hiếu] Tự cài đặt thuật toán căn chỉnh vị trí đáp án hai chiều `raw_char <-> segmented_char <-> PhoBERT BPE subword` sau khi tách từ tiếng Việt (xử lý dấu nối `_`, khoảng trắng quanh dấu câu và ghi nhận mẫu lệch ranh giới) kèm docstring giải thích thuật toán trong `src/qa/span_alignment.py`
+- [ ] T032 [US2] [Trần Trung Hiếu] Tự cài đặt cơ chế cửa sổ trượt có chồng lấp (`max_len`, `stride`) cho đoạn văn dài (tạo mặt nạ vùng ngữ cảnh, gán nhãn `(0, 0)` tại token gốc khi đáp án nằm ngoài cửa sổ hoặc `is_impossible=True`) kèm docstring giải thích mặt nạ & chiều tensor trong `src/qa/sliding_window.py`
+- [ ] T033 [US2] [Trần Trung Hiếu] Cài đặt bộ nạp và chia tách UIT-ViQuAD 2.0 chống rò rỉ (giữ nguyên `validation` gốc làm Test cuối, tách 10% `train` theo bài viết `title` làm Val nội bộ kèm `assert` không trùng bài viết) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `EvaluationSample.qid`, `EvaluationSample.question`, `EvaluationSample.answers`, `EvaluationSample.positive_ids`, `EvaluationSample.is_impossible`, `EvaluationSample.domain` trong `src/qa/data_utils.py`
+- [ ] T034 [US2] [Trần Trung Hiếu] Tự cài đặt bộ hậu xử lý tổ hợp `start_logits`/`end_logits` qua các cửa sổ trượt, lọc độ dài span hợp lệ `max_answer_len`, tính độ chênh điểm null $\Delta = s_{\text{null}}^{\min} - s_{\text{best}}$, hàm dò ngưỡng `no_answer_threshold` ($\tau_{\text{null}}$) duy nhất trên tập Val nội bộ và khôi phục chuỗi văn bản gốc kèm docstring công thức trong `src/qa/postprocess.py`
+- [ ] T035 [US2] [Trần Trung Hiếu] Cài đặt vòng lặp huấn luyện và thẩm định mô hình đọc hiểu trích xuất cho cả `FacebookAI/xlm-roberta-base` và `vinai/phobert-base-v2` (`fp16` trên 1 GPU T4 15 GB, cố định seed, log `wandb`, lưu checkpoint tốt nhất) trong `src/qa/trainer.py`
+- [ ] T036 [US2] [Trần Trung Hiếu] Cài đặt lớp `ExtractiveReader` và hàm giao diện `answer(question: str, contexts: list[dict]) -> dict` (chọn đoạn trích có điểm ròng vượt ngưỡng cao nhất trên danh sách `contexts` hoặc từ chối kèm `cited_ids=[]`) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `GroundedAnswer.answer`, `GroundedAnswer.cited_ids` trong `src/qa/reader.py` và xuất giao diện trong `src/qa/__init__.py`
+- [ ] T037 [P] [US2] [Trần Trung Hiếu] Viết kịch bản CLI huấn luyện mô hình đọc hiểu trích xuất và hiệu chỉnh ngưỡng `no-answer` trên tập thẩm định nội bộ trong `scripts/train_qa.py`
+- [ ] T038 [US2] [Trần Trung Hiếu] Viết kịch bản CLI đánh giá `EM`/`F1` (HasAns, NoAns, Overall), khảo sát ablation (tách từ, `max_len`/`stride`, ngưỡng từ chối) và chạy Extractive RAG cơ sở (hỗ trợ cả `Retriever` thật lẫn `MockRetriever`) trong `scripts/eval_qa.py`
+
+**Checkpoint**: User Story 2 (Extractive QA & Extractive RAG Reader Baseline) vận hành và kiểm định độc lập hoàn chỉnh.
+
+---
+
+## Phase 5: User Story 3 - Sinh câu trả lời RAG, Tinh chỉnh QLoRA, Đánh giá Ảo giác & Chatbot Demo (Priority: P2 — Phụ trách: Hà Huy Hưng)
+
+**Owner**: Hà Huy Hưng (TV3)
+
+**Goal**: Xây dựng phân hệ sinh câu trả lời `answer(question, contexts)` dùng `Qwen/Qwen3-4B` (`enable_thinking=False`, 4-bit NF4), tự kiến tạo dữ liệu và tinh chỉnh QLoRA vừa trong 1 GPU Tesla T4 15 GB VRAM, hậu xử lý lọc `cited_ids` hợp lệ & nhận diện từ chối theo cụm ngữ nghĩa, đánh giá chất lượng + kiểm định ảo giác (`NLI` / `LLM-as-judge` + xuất 100 mẫu chấm tay) và xây dựng web Chatbot Demo bằng `Gradio`.
+
+**Independent Test**: Chạy `pytest tests/contract/test_generation_contract.py tests/unit/test_generation_unit.py` bằng `tests/mocks.py`, chạy thử pipeline QLoRA + bộ đo ảo giác trên mẫu nhỏ và mở giao diện `Gradio` ở chế độ `use_mock_fallback: true` trước khi ghép kho thật của US1 và baseline của US2.
+
+### Tests cho User Story 3 (Viết trước, đảm bảo FAIL trước khi cài đặt) ⚠️
+
+- [ ] T039 [P] [US3] [Hà Huy Hưng] Viết kiểm thử hợp đồng cho hàm `answer(question, contexts)` của phân hệ sinh câu trả lời (kiểm tra ký hiệu `[1]`, `[2]`, lọc bỏ chỉ số trích dẫn vượt phạm vi như `[0]` hoặc `[6]` khi truyền 5 đoạn, khử trùng lặp `cited_ids`, ép `cited_ids=[]` khi từ chối và xử lý đầu vào rỗng) trong `tests/contract/test_generation_contract.py`
+- [ ] T040 [P] [US3] [Hà Huy Hưng] Viết kiểm thử đơn vị cho bộ phân tích trích dẫn, hàm nhận diện từ chối theo cụm ngữ nghĩa tiếng Việt, bộ tạo dữ liệu QLoRA (mặt nạ loss `-100` phần prompt) và hàm xuất 100 mẫu kiểm định ảo giác trong `tests/unit/test_generation_unit.py`
+
+### Implementation cho User Story 3
+
+- [ ] T041 [P] [US3] [Hà Huy Hưng] Tạo cấu hình cho `Qwen/Qwen3-4B` (`enable_thinking: false`, 4-bit NF4 `bitsandbytes`, hỗ trợ đổi sang `Qwen/Qwen2.5-7B-Instruct`), siêu tham số QLoRA (`r: 16`, `lora_alpha: 32`, `max_seq_len: 1536`, `gradient_checkpointing: true`) và mô hình NLI kiểm định ảo giác trong `configs/generation_qlora.yaml`
+- [ ] T042 [P] [US3] [Hà Huy Hưng] Tạo cấu hình cho ứng dụng web Chatbot Demo (chế độ truy hồi, chế độ `generative`/`extractive`, `top_k: 5`, cổng server và cờ `use_mock_fallback`) trong `configs/demo.yaml`
+- [ ] T043 [P] [US3] [Hà Huy Hưng] Thiết kế template prompt tiếng Việt yêu cầu tổng hợp câu trả lời bám sát ngữ cảnh đánh số `[1]..[k]` (kèm tiêu đề nguồn) và từ chối tường minh khi thiếu thông tin, tích hợp `apply_chat_template(..., enable_thinking=False)` trong `src/generation/prompts.py`
+- [ ] T044 [P] [US3] [Hà Huy Hưng] Tự cài đặt bộ hậu xử lý `citation_parser` trích xuất ký hiệu `\[(\d+)\]`, loại bỏ mọi chỉ số nằm ngoài `[1, len(contexts)]`, khử trùng lặp bảo toàn thứ tự sang `cited_ids` và nhận diện câu từ chối qua bộ cụm ngữ nghĩa tiếng Việt chuẩn hóa NFC (ép `cited_ids = []` khi từ chối) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `GroundedAnswer.answer`, `GroundedAnswer.cited_ids` trong `src/generation/citation_parser.py`
+- [ ] T045 [US3] [Hà Huy Hưng] Tự cài đặt pipeline kiến tạo dữ liệu huấn luyện QLoRA `data/processed/qlora_{train,val}.jsonl` từ tập huấn luyện sạch (ghép đoạn vàng với đoạn nhiễu truy hồi, xáo trộn vị trí đoạn vàng, sinh cả mẫu trả lời gắn `[i]` lẫn mẫu bắt buộc từ chối và giới hạn chuỗi `<= 2048` token) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `ContextualTrainingRecord.sample_id`, `ContextualTrainingRecord.qid`, `ContextualTrainingRecord.question`, `ContextualTrainingRecord.contexts`, `ContextualTrainingRecord.target_response`, `ContextualTrainingRecord.target_cited_ids`, `ContextualTrainingRecord.is_refusal` trong `src/generation/qlora_dataset.py`
+- [ ] T046 [US3] [Hà Huy Hưng] Cài đặt quy trình tinh chỉnh QLoRA 4-bit NF4 (`bitsandbytes` double quant + `peft` LoRA + `gradient_checkpointing=True` + `paged_adamw_8bit`) có đặt mặt nạ `labels = -100` trên toàn bộ token thuộc prompt/ngữ cảnh để chạy vừa trong 1 GPU Tesla T4 15 GB VRAM và ghi log `wandb` kèm docstring giải thích lượng tử hóa & loss masking trong `src/generation/qlora_trainer.py`
+- [ ] T047 [US3] [Hà Huy Hưng] Cài đặt lớp suy luận `RAGGenerator` (hỗ trợ cả chế độ zero-shot 4-bit lẫn nạp LoRA adapter) và hàm giao diện `answer(question: str, contexts: list[dict]) -> dict` tuân thủ định nghĩa chuẩn tại `data-model.md` cho `GroundedAnswer.answer`, `GroundedAnswer.cited_ids` trong `src/generation/generator.py` và xuất giao diện trong `src/generation/__init__.py`
+- [ ] T048 [US3] [Hà Huy Hưng] Cài đặt mô-đun đánh giá RAG và kiểm định ảo giác (`Citation Precision/Recall` trên miền Pháp luật, tỷ lệ trả lời bừa/từ chối nhầm theo ngữ nghĩa cụm từ chối, điểm `Faithfulness` tự động bằng NLI đa ngôn ngữ `MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` kèm tùy chọn LLM-as-judge, và xuất phân tầng 100 mẫu chấm thủ công ra JSONL/CSV) tuân thủ định nghĩa chuẩn tại `data-model.md` cho toàn bộ 13 trường `HallucinationAuditSample.audit_id`, `HallucinationAuditSample.qid`, `HallucinationAuditSample.domain`, `HallucinationAuditSample.is_impossible`, `HallucinationAuditSample.question`, `HallucinationAuditSample.contexts`, `HallucinationAuditSample.predicted_answer`, `HallucinationAuditSample.raw_citations`, `HallucinationAuditSample.valid_cited_ids`, `HallucinationAuditSample.auto_is_abstained`, `HallucinationAuditSample.auto_faithfulness_score`, `HallucinationAuditSample.human_grounding_label`, `HallucinationAuditSample.human_notes` trong `src/evaluation/hallucination_metrics.py`
+- [ ] T049 [US3] [Hà Huy Hưng] Xây dựng ứng dụng web Chatbot Demo bằng `Gradio` hỗ trợ nhập câu hỏi tiếng Việt, lọc miền (`all`/`wiki`/`law`/`edu`), chọn bộ truy hồi & chế độ trả lời (`generative` vs `extractive`, hỗ trợ fallback sang `tests/mocks.py`) và hiển thị trực quan câu trả lời đặt cạnh thẻ tiêu đề + nguyên văn nội dung gốc của các đoạn nguồn trích dẫn trong `src/demo/app.py`
+- [ ] T050 [P] [US3] [Hà Huy Hưng] Viết các kịch bản CLI kiến tạo dữ liệu huấn luyện và tinh chỉnh QLoRA 4-bit trên 1 GPU T4 trong `scripts/build_qlora_data.py` và `scripts/train_qlora.py`
+- [ ] T051 [US3] [Hà Huy Hưng] Viết kịch bản CLI đánh giá toàn diện RAG (đối chiếu zero-shot LLM, QLoRA LLM, Extractive RAG baseline và khảo sát số đoạn `k`) kèm xuất 100 mẫu chấm tay trong `scripts/eval_rag.py` và kịch bản khởi chạy web demo trong `scripts/run_demo.py`
+
+**Checkpoint**: User Story 3 (Generative RAG, QLoRA, Kiểm định Ảo giác & Gradio Demo) hoàn chỉnh và kiểm thử độc lập thành công.
+
+---
+
+## Phase 6: Polish & Cross-Cutting Concerns (Ghép nối Toàn Hệ thống & Script Tái tạo Bảng Kết quả Cuối)
+
+**Purpose**: Kết nối thật toàn bộ 3 nhánh công việc (`US1 + US2 + US3`), tự động hóa việc tái tạo bảng số liệu báo cáo cuối và nghiệm thu 6 cổng chất lượng của Hiến pháp.
+
+- [ ] T052 [P] Viết kiểm thử tích hợp đầu-cuối xác nhận chuỗi kết nối thật `Retriever (US1) -> ExtractiveReader (US2) & RAGGenerator (US3) -> Evaluation` tương thích 100% hợp đồng và xử lý trọn vẹn các trường hợp biên trong `tests/contract/test_e2e_pipeline.py`
+- [ ] T053 Xây dựng kịch bản tự động điều phối và tái tạo toàn bộ các bảng kết quả thực nghiệm cùng khảo sát ablation cho báo cáo cuối (Bảng Truy hồi đa miền, Bảng Extractive QA, Bảng Đối chiếu Extractive RAG vs Zero-shot RAG vs QLoRA RAG, và Bảng Kiểm định Ảo giác + 100 mẫu chấm tay) xuất ra `outputs/final_tables/` trong `scripts/reproduce_all.py`
+- [ ] T054 [P] Rà soát chéo toàn bộ mã nguồn theo 6 Cổng Chất lượng của Hiến pháp (đầy đủ Python type hints, docstring công thức/mask/tensor shapes tại 7 hạng mục tự cài đặt, mức đỉnh VRAM <= 16 GB, `git status` sạch dữ liệu/trọng số) và cập nhật hướng dẫn tái tạo kết quả chi tiết trong `README.md`
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: Không có phụ thuộc — bắt đầu ngay lập tức (`T001`–`T003`).
+- **Foundational (Phase 2)**: Phụ thuộc hoàn tất Phase 1 — **CHẶN** toàn bộ Phase 3, 4, 5 cho tới khi `src/runtime.py`, `src/retrieval/base.py`, `tests/mocks.py` và `tests/fixtures/*` được merge lên nhánh chính (`T004`–`T009`).
+- **User Stories (Phase 3, 4, 5)**: Đều chỉ phụ thuộc hoàn tất Phase 2 và triển khai **song song 100% không xung đột Git** trên 3 nhánh riêng:
+  - **US1 (`[US1]` — Nguyễn Bảo Duy)**: Không phụ thuộc US2 hay US3.
+  - **US2 (`[US2]` — Trần Trung Hiếu)**: Không phụ thuộc US1 hay US3 (dùng `MockRetriever` khi kiểm thử độc lập).
+  - **US3 (`[US3]` — Hà Huy Hưng)**: Phát triển và kiểm thử độc lập qua `MockRetriever` & `MockExtractiveReader`; tại bước chạy đánh giá thật toàn cục (`eval_rag.py`) mới nạp checkpoint/chỉ mục thực tế của US1 và US2.
+- **Polish & Integration (Phase 6)**: Phụ thuộc hoàn tất và merge cả Phase 3, Phase 4, Phase 5 (`T052`–`T054`).
+
+### Within Each User Story
+
+1. Viết kiểm thử hợp đồng và đơn vị (`Tests`) trước để xác nhận FAIL trước khi cài đặt.
+2. Tạo cấu hình YAML và mô-đun tiện ích/chỉ số đánh giá thuần toán học (`configs/*.yaml`, `src/evaluation/*_metrics.py`).
+3. Cài đặt các thành phần thuật toán tự cài từ đầu kèm type hints và docstring công thức.
+4. Đóng gói qua giao diện hợp đồng cố định (`Retriever.retrieve` / `answer`) và kịch bản CLI `scripts/`.
+5. Nghiệm thu Checkpoint độc lập trước khi merge vào nhánh chính.
+
+---
+
+## Parallel Execution Examples
+
+### Song song toàn đội sau Checkpoint Phase 2 (3 nhánh Git tách biệt hoàn toàn)
+
+```text
+Sau khi Phase 2 merge vào main:
+├── Nhánh feat/us1-retrieval (Nguyễn Bảo Duy):  T010..T025 (src/retrieval/*, retrieval_metrics.py)
+├── Nhánh feat/us2-extractive-qa (Trần Trung Hiếu): T026..T038 (src/qa/*, qa_metrics.py)
+└── Nhánh feat/us3-rag-demo (Hà Huy Hưng):      T039..T051 (src/generation/*, src/demo/*, hallucination_metrics.py)
+```
+
+### Parallel Waves trong User Story 1 (Nguyễn Bảo Duy)
+
+```text
+Wave 1 (Song song khác tệp): T010, T011, T012, T013, T014, T015
+Wave 2 (Chuẩn hóa kho):     T016 -> T017 -> T023
+Wave 3 (Các Retriever):      T018, T019, T021, T022 (song song sau T014/T017) & T020 -> T024
+Wave 4 (Đánh giá):           T025
+```
+
+### Parallel Waves trong User Story 2 (Trần Trung Hiếu)
+
+```text
+Wave 1 (Song song khác tệp): T026, T027, T028, T029, T030, T031
+Wave 2 (Chuẩn bị dữ liệu):   T032 (sau T031), T033
+Wave 3 (Huấn luyện & Hậu xử lý): T034, T035 -> T036 -> T037 -> T038
+```
+
+### Parallel Waves trong User Story 3 (Hà Huy Hưng)
+
+```text
+Wave 1 (Song song khác tệp): T039, T040, T041, T042, T043, T044
+Wave 2 (Dữ liệu & Huấn luyện): T045 -> T046 -> T047
+Wave 3 (Đánh giá & Demo):    T048, T049, T050 -> T051
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (Phase 1 + Phase 2 + User Story 1)
+
+1. Hoàn tất Phase 1 (`T001`–`T003`) và Phase 2 (`T004`–`T009`) để khóa cứng hợp đồng và bộ giả lập.
+2. Hoàn tất Phase 3 (`[US1]`: `T010`–`T025`) để có kho tài liệu đa miền sạch không rò rỉ (`corpus.jsonl`, `*_eval.jsonl`) và công cụ truy hồi 4 cấp độ đạt chuẩn.
+3. **STOP and VALIDATE**: Kiểm định `pytest tests/contract/test_retrieval_contract.py tests/unit/test_retrieval_unit.py` và bảng `Recall@k`/`MRR@10` tách biệt theo miền trước khi ghép sang bước đọc/sinh.
+
+### Incremental & Parallel Delivery
+
+1. Sau Phase 2, cả 3 thành viên làm song song `US1` (P1), `US2` (P1) và `US3` (P2) trên 3 tập tệp hoàn toàn rời nhau.
+2. Từng thành viên chạy test hợp đồng độc lập bằng `tests/mocks.py` và `tests/fixtures/` trước khi tạo Pull Request vào `main`.
+3. Sau khi hợp nhất cả 3 nhánh, triển khai Phase 6 (`T052`–`T054`) để kiểm thử tích hợp đầu-cuối, chạy `scripts/reproduce_all.py` xuất toàn bộ bảng kết quả báo cáo và rà soát 6 cổng chất lượng của Hiến pháp.
+
+---
+
+## Notes
+
+- Mọi đường dẫn đầu ra của `[US1]`, `[US2]`, `[US3]` đã được cách ly triệt để (bao gồm 3 tệp đánh giá riêng `retrieval_metrics.py`, `qa_metrics.py`, `hallucination_metrics.py`) để bảo đảm **0 xung đột Git** khi 3 thành viên commit song song.
+- Toàn bộ 7 thành phần cốt lõi thuộc Nguyên tắc I của Hiến pháp (`bm25.py`, `hybrid.py`, `dpr_trainer.py`, `span_alignment.py`, `sliding_window.py`, `postprocess.py`, `qlora_dataset.py`, `retrieval_metrics.py`, `qa_metrics.py`) BẮT BUỘC tự cài đặt kèm docstring công thức toán học và giải thích mặt nạ/chiều tensor.
+- Tuyệt đối không commit dữ liệu dưới `data/` hoặc checkpoint/model weights lên Git.

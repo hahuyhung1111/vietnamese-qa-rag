@@ -6,6 +6,7 @@ __pycache__/
 venv/
 .ipynb_checkpoints/
 .claude/
+.agents/
 .specify/
 
 # Dữ liệu và trọng số lớn: KHÔNG đưa lên repo (dùng link tải ngoài)

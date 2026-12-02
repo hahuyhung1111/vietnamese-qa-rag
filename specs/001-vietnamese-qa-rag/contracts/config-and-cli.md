@@ -1,0 +1,69 @@
+# Contract: Cấu hình YAML, CLI Scripts & Giao diện Gradio Demo
+
+**Branch**: `001-vietnamese-qa-rag` | **Date**: 2026-12-02
+
+Tài liệu này quy định cấu trúc các tệp cấu hình dưới `configs/`, tham số dòng lệnh của `scripts/` và hợp đồng giao diện web `Gradio` tại `src/demo/app.py`.
+
+---
+
+## 1. Hợp đồng Cấu hình YAML (`configs/`)
+
+Mọi tệp YAML dưới `configs/` BẮT BUỘC có khối dùng chung `experiment` và `wandb` để `src/runtime.py` nạp đồng nhất:
+
+```yaml
+experiment:
+  name: "exp_name"
+  seed: 42
+  output_dir: "outputs/exp_name"
+
+wandb:
+  enabled: true
+  project: "vietnamese-qa-rag"
+  mode: "online"   # "online" | "offline" | "disabled"
+```
+
+### Danh sách 6 tệp cấu hình riêng theo phân hệ
+
+| Tệp cấu hình | Phân hệ / Chủ sở hữu | Khóa cấu hình đặc thù chính |
+|---|---|---|
+| `configs/corpus.yaml` | TV2 (`retrieval`) | `raw_dir`, `processed_dir`, `wiki_distractors`, `chunk_size`, `chunk_overlap`, `val_ratio` |
+| `configs/retrieval.yaml` | TV2 (`retrieval`) | `bm25.k1`, `bm25.b`, `bm25.tokenizer` (`syllable`\|`word`), `dense.model_name` (`BAAI/bge-m3` / checkpoint DPR), `dpr.base_model` (`vinai/phobert-base-v2`), `dpr.temperature`, `dpr.hard_negatives`, `hybrid.k_rrf`, `hybrid.w_bm25`, `hybrid.w_dense`, `reranker.model_name` (`BAAI/bge-reranker-v2-m3`), `eval.ks` |
+| `configs/qa_xlmr.yaml` | TV1 (`qa`) | `model_name: "FacebookAI/xlm-roberta-base"`, `word_segment: false`, `max_len: 384`, `stride: 128`, `n_best_size: 20`, `max_answer_len: 40`, `null_threshold_grid` |
+| `configs/qa_phobert.yaml` | TV1 (`qa`) | `model_name: "vinai/phobert-base-v2"`, `word_segment: true`, `segmenter: "vncorenlp"`, `max_len: 256`, `stride: 64`, `n_best_size: 20`, `max_answer_len: 40`, `null_threshold_grid` |
+| `configs/generation_qlora.yaml` | TV3 (`generation`) | `base_model: "Qwen/Qwen3-4B"`, `enable_thinking: false`, `quantization.load_in_4bit: true`, `quantization.bnb_4bit_quant_type: "nf4"`, `lora.r: 16`, `lora.lora_alpha: 32`, `training.max_seq_len: 1536`, `training.gradient_checkpointing: true`, `retrieval_k: 5`, `nli_model: "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"`, `audit_sample_size: 100` |
+| `configs/demo.yaml` | TV3 (`demo`) | `retriever_mode`, `reader_mode` (`generative`\|`extractive`), `top_k: 5`, `share: false`, `server_port: 7860`, `use_mock_fallback: false` |
+
+---
+
+## 2. Hợp đồng CLI Scripts (`scripts/`)
+
+Mọi script huấn luyện và đánh giá nhận tối thiểu `--config <path>` (tùy chọn ghi đè `--mock` để chạy kiểm định nhanh bằng `tests/fixtures/` hoặc `--override key=value`):
+
+- **TV2 (`retrieval`)**:
+  - `python scripts/build_corpus.py --config configs/corpus.yaml` -> xuất `corpus.jsonl`, `*_val.jsonl`, `*_test.jsonl` và chạy tự động kiểm định chống rò rỉ.
+  - `python scripts/train_dpr.py --config configs/retrieval.yaml` -> huấn luyện Bi-encoder DPR (`PhoBERT-base-v2`) với InfoNCE + in-batch negatives + BM25 hard negatives, lưu checkpoint vào `checkpoints/dpr/`.
+  - `python scripts/eval_retrieval.py --config configs/retrieval.yaml` -> đánh giá BM25 (âm tiết/tách từ), Dense zero-shot (`bge-m3`), Dense DPR, Hybrid RRF và Reranker (`bge-reranker-v2-m3`) tách biệt theo miền, xuất bảng `Recall@1,5,10,20` và `MRR@10`.
+- **TV1 (`qa`)**:
+  - `python scripts/train_qa.py --config configs/qa_xlmr.yaml` (hoặc `configs/qa_phobert.yaml`) -> huấn luyện mô hình Reader, dò $\tau_{\text{null}}$ trên `wiki_val.jsonl`, lưu checkpoint vào `checkpoints/`.
+  - `python scripts/eval_qa.py --config configs/qa_phobert.yaml` -> đánh giá `EM`/`F1` (HasAns, NoAns, Overall) trên `wiki_test.jsonl` và chạy chế độ Extractive RAG baseline qua `answer(question, contexts)`.
+- **TV3 (`generation` & `demo`)**:
+  - `python scripts/build_qlora_data.py --config configs/generation_qlora.yaml` -> sinh `data/processed/qlora_train.jsonl` và `qlora_val.jsonl` từ tập train sạch.
+  - `python scripts/train_qlora.py --config configs/generation_qlora.yaml` -> tinh chỉnh QLoRA 4-bit NF4 trên 1 GPU 15 GB VRAM, lưu LoRA adapter vào `checkpoints/qlora/`.
+  - `python scripts/eval_rag.py --config configs/generation_qlora.yaml` -> đánh giá zero-shot LLM, QLoRA LLM và Extractive RAG baseline; xuất bảng `EM`/`F1`, `Citation Precision/Recall`, `False Answer/Abstention`, `NLI Faithfulness` và `outputs/hallucination_audit_100.{jsonl,csv}`.
+  - `python scripts/run_demo.py --config configs/demo.yaml` -> khởi chạy giao diện web Gradio.
+- **Tích hợp toàn hệ thống (Phase 6)**:
+  - `python scripts/reproduce_all.py` -> chạy tuần tự các kịch bản đánh giá và xuất toàn bộ bảng kết quả báo cáo cuối vào `outputs/final_tables/`.
+
+---
+
+## 3. Hợp đồng Giao diện Chatbot Demo (`src/demo/app.py`)
+
+- **Đầu vào người dùng**:
+  - `question: str` — Câu hỏi tiếng Việt.
+  - `domain_filter: Literal["all", "wiki", "law", "edu"]` — Lựa chọn lọc miền tài liệu (mặc định `"all"`).
+  - `retriever_mode: Literal["bm25", "dense", "hybrid", "rerank"]` — Chế độ truy hồi (mặc định cấu hình từ `configs/demo.yaml`).
+  - `reader_mode: Literal["generative", "extractive"]` — Lựa chọn bộ trả lời sinh (RAG) hoặc trích xuất (Reader Baseline).
+  - `top_k: int` — Số đoạn tài liệu truy hồi (mặc định `5`, giới hạn `1..10`).
+- **Đầu ra hiển thị trên UI**:
+  1. **Khung Câu trả lời**: Văn bản trả lời kèm ký hiệu `[1]`, `[2]` hoặc thông báo từ chối rõ ràng khi thiếu căn cứ; nếu câu hỏi rỗng, hiển thị nhắc nhở nhập câu hỏi hợp lệ.
+  2. **Bảng / Thẻ Nguồn Trích dẫn**: Danh sách các đoạn `contexts` (tô sáng các đoạn nằm trong `cited_ids`), mỗi thẻ hiển thị đủ: chỉ số `[i]`, `chunk.id`, `chunk.domain`, `chunk.title`, điểm số truy hồi, `chunk.source`, và nguyên văn `chunk.text`.

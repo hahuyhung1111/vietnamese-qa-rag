@@ -1,0 +1,11 @@
+[project]
+name = "vietnamese-qa-rag"
+version = "0.1.0"
+description = "Hệ thống Hỏi đáp Tiếng Việt Đa miền (Extractive QA & RAG)"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra"

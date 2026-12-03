@@ -1,0 +1,4 @@
+{"qid": "zalo_mock_001", "question": "Học phí giáo dục đại học được quy định tại điều nào của Luật Giáo dục đại học?", "answers": ["Điều 38"], "positive_ids": ["law_01824_0", "law_01824_1"], "is_impossible": false, "domain": "law"}
+{"qid": "zalo_mock_002", "question": "Thời giờ làm việc bình thường tối đa theo Bộ luật Lao động 2019 là bao nhiêu giờ mỗi tuần?", "answers": ["48 giờ trong 01 tuần", "48 giờ"], "positive_ids": ["law_02410_0"], "is_impossible": false, "domain": "law"}
+{"qid": "zalo_mock_003", "question": "Khi tại cùng một nơi có cả biển báo hiệu cố định và báo hiệu tạm thời thì người tham gia giao thông phải chấp hành hiệu lệnh nào?", "answers": [], "positive_ids": ["law_03102_0"], "is_impossible": false, "domain": "law"}
+{"qid": "zalo_mock_004", "question": "Mức thuế xuất khẩu tàu vũ trụ trong Luật Giáo dục đại học là bao nhiêu phần trăm?", "answers": [], "positive_ids": [], "is_impossible": true, "domain": "law"}

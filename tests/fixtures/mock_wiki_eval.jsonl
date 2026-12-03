@@ -1,0 +1,6 @@
+{"qid": "viquad_mock_001", "question": "Đại học Quốc gia Hà Nội được thành lập theo nghị định nào?", "answers": ["Nghị định 97/CP"], "positive_ids": ["wiki_00042_0"], "is_impossible": false, "domain": "wiki"}
+{"qid": "viquad_mock_002", "question": "Trụ sở chính của Đại học Quốc gia Hà Nội đặt tại địa chỉ nào?", "answers": ["số 144 đường Xuân Thủy, quận Cầu Giấy, thành phố Hà Nội", "144 đường Xuân Thủy"], "positive_ids": ["wiki_00042_1"], "is_impossible": false, "domain": "wiki"}
+{"qid": "viquad_mock_003", "question": "Vịnh Hạ Long được UNESCO công nhận là Di sản Thiên nhiên Thế giới lần đầu vào năm nào?", "answers": ["năm 1994", "1994"], "positive_ids": ["wiki_00210_0"], "is_impossible": false, "domain": "wiki"}
+{"qid": "viquad_mock_004", "question": "Sông Hồng bắt nguồn từ tỉnh nào của Trung Quốc?", "answers": ["tỉnh Vân Nam", "Vân Nam"], "positive_ids": ["wiki_00105_0"], "is_impossible": false, "domain": "wiki"}
+{"qid": "viquad_mock_005", "question": "Ai là hiệu trưởng đầu tiên của Đại học Quốc gia Hà Nội năm 1900?", "answers": [], "positive_ids": ["wiki_00042_0"], "is_impossible": true, "domain": "wiki"}
+{"qid": "viquad_mock_006", "question": "Chiều dài chính xác của sông Hồng trên địa phận Nhật Bản là bao nhiêu km?", "answers": [], "positive_ids": [], "is_impossible": true, "domain": "wiki"}

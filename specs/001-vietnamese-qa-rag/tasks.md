@@ -27,9 +27,9 @@
 
 **Purpose**: Chuẩn bị môi trường Python 3.11+, công cụ chạy kiểm thử `pytest` và quy tắc bảo vệ kho Git trước khi viết mã nguồn.
 
-- [ ] T001 Cập nhật danh sách thư viện cho Python 3.11+ (bổ sung `pytest>=8.0`, `sentencepiece>=0.2`, `protobuf>=4.25` phục vụ kiểm thử, `XLM-RoBERTa` và `mDeBERTa-v3` NLI) trong `requirements.txt`
-- [ ] T002 [P] Cấu hình `pytest` (`pythonpath = ["."]`, `testpaths = ["tests"]`) trong `pyproject.toml` và khởi tạo gói kiểm thử tại `tests/__init__.py`
-- [ ] T003 [P] Rà soát và củng cố quy tắc loại trừ dữ liệu (`data/raw/*`, `data/processed/*`), chỉ mục (`indexes/`), trọng số (`checkpoints/`, `outputs/`) đồng thời cho phép theo dõi `tests/fixtures/*.jsonl` trong `.gitignore`
+- [x] T001 Cập nhật danh sách thư viện cho Python 3.11+ (bổ sung `pytest>=8.0`, `sentencepiece>=0.2`, `protobuf>=4.25` phục vụ kiểm thử, `XLM-RoBERTa` và `mDeBERTa-v3` NLI) trong `requirements.txt`
+- [x] T002 [P] Cấu hình `pytest` (`pythonpath = ["."]`, `testpaths = ["tests"]`) trong `pyproject.toml` và khởi tạo gói kiểm thử tại `tests/__init__.py`
+- [x] T003 [P] Rà soát và củng cố quy tắc loại trừ dữ liệu (`data/raw/*`, `data/processed/*`), chỉ mục (`indexes/`), trọng số (`checkpoints/`, `outputs/`) đồng thời cho phép theo dõi `tests/fixtures/*.jsonl` trong `.gitignore`
 
 ---
 
@@ -39,12 +39,12 @@
 
 **⚠️ CRITICAL**: Toàn bộ Phase 2 PHẢI hoàn tất và merge vào nhánh chung trước khi tách nhánh làm song song Phase 3, Phase 4 và Phase 5.
 
-- [ ] T004 Cài đặt tiện ích nạp YAML (`load_config`), cố định đồng bộ hạt giống ngẫu nhiên (`set_seed` cho `random`, `numpy`, `torch`, `torch.cuda`, `transformers`), khởi tạo `wandb` (`init_wandb` hỗ trợ `online`/`offline`/`disabled`) và các hàm kiểm tra schema hợp đồng tuân thủ định nghĩa chuẩn tại `data-model.md` cho `CorpusChunk.id`, `CorpusChunk.title`, `CorpusChunk.text`, `CorpusChunk.domain`, `CorpusChunk.source`, `EvaluationSample.qid`, `EvaluationSample.question`, `EvaluationSample.answers`, `EvaluationSample.positive_ids`, `EvaluationSample.is_impossible`, `EvaluationSample.domain`, `GroundedAnswer.answer`, `GroundedAnswer.cited_ids` trong `src/runtime.py`
-- [ ] T005 [P] Định nghĩa `Protocol Retriever` với chữ ký cố định `retrieve(self, query: str, k: int = 10) -> list[tuple[str, float]]` và hàm `validate_retrieval_candidates` (trả về `[]` khi `query` rỗng, không trùng lặp ID, sắp xếp giảm dần theo điểm hữu hạn) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `RetrievalCandidate.chunk_id`, `RetrievalCandidate.score` trong `src/retrieval/base.py`
-- [ ] T006 [P] Tạo tệp kho tài liệu mẫu nhỏ đa miền (`wiki`, `law`, `edu`, gồm cả đoạn văn/điều luật dài nhiều khoản và dấu tiếng Việt chuẩn NFC) đúng hợp đồng `CorpusChunk` trong `tests/fixtures/mock_corpus.jsonl`
-- [ ] T007 [P] Tạo tệp câu hỏi đánh giá mẫu miền Bách khoa (bao phủ cả câu có đáp án `is_impossible=false` và câu không có đáp án `is_impossible=true`) đúng hợp đồng `EvaluationSample` trong `tests/fixtures/mock_wiki_eval.jsonl`
-- [ ] T008 [P] Tạo tệp câu hỏi đánh giá mẫu miền Pháp luật tham chiếu tới các mã điều luật trong kho mẫu đúng hợp đồng `EvaluationSample` trong `tests/fixtures/mock_law_eval.jsonl`
-- [ ] T009 Cài đặt các thành phần giả lập chuẩn hợp đồng (`load_mock_corpus`, `MockRetriever`, `MockExtractiveReader`, `MockGenerativeReader`) phục vụ phát triển và kiểm thử độc lập từng User Story trong `tests/mocks.py`
+- [x] T004 Cài đặt tiện ích nạp YAML (`load_config`), cố định đồng bộ hạt giống ngẫu nhiên (`set_seed` cho `random`, `numpy`, `torch`, `torch.cuda`, `transformers`), khởi tạo `wandb` (`init_wandb` hỗ trợ `online`/`offline`/`disabled`) và các hàm kiểm tra schema hợp đồng tuân thủ định nghĩa chuẩn tại `data-model.md` cho `CorpusChunk.id`, `CorpusChunk.title`, `CorpusChunk.text`, `CorpusChunk.domain`, `CorpusChunk.source`, `EvaluationSample.qid`, `EvaluationSample.question`, `EvaluationSample.answers`, `EvaluationSample.positive_ids`, `EvaluationSample.is_impossible`, `EvaluationSample.domain`, `GroundedAnswer.answer`, `GroundedAnswer.cited_ids` trong `src/runtime.py`
+- [x] T005 [P] Định nghĩa `Protocol Retriever` với chữ ký cố định `retrieve(self, query: str, k: int = 10) -> list[tuple[str, float]]` và hàm `validate_retrieval_candidates` (trả về `[]` khi `query` rỗng, không trùng lặp ID, sắp xếp giảm dần theo điểm hữu hạn) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `RetrievalCandidate.chunk_id`, `RetrievalCandidate.score` trong `src/retrieval/base.py`
+- [x] T006 [P] Tạo tệp kho tài liệu mẫu nhỏ đa miền (`wiki`, `law`, `edu`, gồm cả đoạn văn/điều luật dài nhiều khoản và dấu tiếng Việt chuẩn NFC) đúng hợp đồng `CorpusChunk` trong `tests/fixtures/mock_corpus.jsonl`
+- [x] T007 [P] Tạo tệp câu hỏi đánh giá mẫu miền Bách khoa (bao phủ cả câu có đáp án `is_impossible=false` và câu không có đáp án `is_impossible=true`) đúng hợp đồng `EvaluationSample` trong `tests/fixtures/mock_wiki_eval.jsonl`
+- [x] T008 [P] Tạo tệp câu hỏi đánh giá mẫu miền Pháp luật tham chiếu tới các mã điều luật trong kho mẫu đúng hợp đồng `EvaluationSample` trong `tests/fixtures/mock_law_eval.jsonl`
+- [x] T009 Cài đặt các thành phần giả lập chuẩn hợp đồng (`load_mock_corpus`, `MockRetriever`, `MockExtractiveReader`, `MockGenerativeReader`) phục vụ phát triển và kiểm thử độc lập từng User Story trong `tests/mocks.py`
 
 **Checkpoint**: Khung dự án, tiện ích `src/runtime.py`, giao diện `src/retrieval/base.py` và bộ giả lập `tests/mocks.py` đã sẵn sàng — 3 thành viên bắt đầu triển khai song song Phase 3, Phase 4 và Phase 5 trên các nhánh riêng không đụng tệp.
 

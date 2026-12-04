@@ -8,7 +8,11 @@ venv/
 .ipynb_checkpoints/
 .claude/
 .agents/
-.specify/
+.specify/*
+# Constitution dùng chung cho cả nhóm nên được đưa vào repo
+!.specify/memory/
+.specify/memory/*
+!.specify/memory/constitution.md
 
 # Dữ liệu và trọng số lớn: KHÔNG đưa lên repo (dùng link tải ngoài)
 data/raw/*

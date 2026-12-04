@@ -89,19 +89,21 @@ Bản ghi dữ liệu huấn luyện QLoRA tự kiến tạo từ tập huấn l
   - `sample_id: str` — **Bắt buộc**, duy nhất.
   - `qid: str` — **Bắt buộc**, mã câu hỏi nguồn trong tập huấn luyện sạch.
   - `question: str` — **Bắt buộc**, không rỗng.
-  - `contexts: list[CorpusChunk]` — **Bắt buộc**, chứa $1 \le |\text{contexts}| \le k_{\text{train}}$ đoạn văn (gồm đoạn vàng và/hoặc đoạn nhiễu từ BM25 đã xáo trộn thứ tự).
+  - `contexts: list[CorpusChunk]` — **Bắt buộc**, chứa $|\text{contexts}| = k$ đoạn văn với $k$ chọn ngẫu nhiên đều trong $[k_{\min}, k_{\max}] = [1, 5]$ cho mỗi mẫu (có seed; gồm đoạn vàng và/hoặc đoạn nhiễu từ BM25, vị trí đoạn vàng xáo ngẫu nhiên). Nếu vượt `max_seq_len` thì rút bớt đoạn nhiễu nên $k$ thực tế có thể nhỏ hơn.
   - `target_response: str` — **Bắt buộc**, câu trả lời mẫu tiếng Việt kèm ký hiệu trích dẫn `[i]` khớp chính xác với vị trí đoạn nguồn trong `contexts`, hoặc câu từ chối chuẩn khi `is_refusal == True`.
   - `target_cited_ids: list[str]` — **Bắt buộc**, danh sách `id` tương ứng với các ký hiệu `[i]` trong `target_response`; bằng `[]` khi `is_refusal == True`.
   - `is_refusal: bool` — **Bắt buộc**, `True` nếu câu hỏi thuộc nhóm `is_impossible` hoặc đoạn vàng cố ý bị loại bỏ để rèn kỹ năng từ chối.
 - **State / Length Constraint**:
-  - Tổng độ dài sau khi áp dụng chat template (system + user contexts + assistant `target_response`) PHẢI nằm trong giới hạn `max_seq_len <= 2048` token (mặc định cấu hình `1024–2048`) để chạy vừa 1 GPU 15 GB VRAM.
+  - Tổng độ dài sau khi áp dụng chat template (system + user contexts + assistant `target_response`) PHẢI nằm trong giới hạn `max_seq_len = 1536` token để chạy vừa 1 GPU 15 GB VRAM. Mẫu vượt giới hạn được rút bớt đoạn nhiễu (không bao giờ bỏ đoạn vàng của mẫu có đáp án, không cắt `target_response`) cho tới khi vừa.
 
 ### 2.6 `HallucinationAuditSample`
 Bản ghi kiểm định ảo giác tự động và chấm điểm thủ công (100 mẫu) xuất bởi `src/evaluation/hallucination_metrics.py`.
 
 - **Canonical Storage**: `outputs/hallucination_audit_100.jsonl` và `outputs/hallucination_audit_100.csv`.
 - **Fields**:
-  - `audit_id: str` — **Bắt buộc**, định dạng `audit_001` .. `audit_100`.
+  - `audit_id: str` — **Bắt buộc**, định dạng `audit_001` .. `audit_100`. Tập 100 mẫu là ghép cặp: cùng 50 `qid` (25 wiki có đáp án, 15 wiki không có đáp án, 10 law; chọn có seed) × 2 hệ thống.
+  - `system: Literal["zero_shot", "qlora"]` — **Bắt buộc**, hệ thống sinh ra `predicted_answer`.
+  - `double_annotated: bool` — **Bắt buộc**, `True` cho 30 mẫu được hai người chấm độc lập để tính độ đồng thuận.
   - `qid: str` — **Bắt buộc**.
   - `domain: Literal["wiki", "law", "edu"]` — **Bắt buộc**.
   - `is_impossible: bool` — **Bắt buộc**.

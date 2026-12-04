@@ -460,6 +460,17 @@ def viquad_rows_to_samples(
     return samples, corpus
 
 
+def make_temporary_val_titles(titles: Iterable[str], ratio: float, seed: int) -> set[str]:
+    """Chọn tạm `ratio` số bài làm val khi chưa có `data/splits/wiki_val_titles.txt` (T017 của US1).
+
+    Sắp xếp trước khi xáo để cùng seed luôn ra cùng danh sách. Chỉ dùng tạm: danh sách chính thức phải
+    lấy từ T017 để tập val của QLoRA trùng với tập val của US2.
+    """
+    ordered = sorted(set(titles))
+    random.Random(seed).shuffle(ordered)
+    return set(ordered[: max(1, int(len(ordered) * ratio))])
+
+
 def split_by_titles(
     samples: Sequence[Mapping[str, Any]],
     val_titles: set[str],

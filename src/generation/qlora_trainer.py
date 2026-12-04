@@ -34,7 +34,6 @@ trên máy không có GPU.
 from __future__ import annotations
 
 import dataclasses
-import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -159,7 +158,9 @@ def load_quantized_model(config: Mapping[str, Any]) -> tuple[Any, Any]:
     model = AutoModelForCausalLM.from_pretrained(
         model_id,
         quantization_config=build_quantization_config(config),
-        device_map="auto",
+        # Ép toàn bộ lên GPU 0. Với Kaggle T4 x2, "auto" chia các lớp ra hai GPU: chậm hơn và Trainer
+        # coi đó là song song mô hình. GPU 1 để trống cho retriever hoặc mô hình NLI.
+        device_map={"": 0},
         dtype=getattr(torch, str(config["quantization"]["bnb_4bit_compute_dtype"])),
     )
     return model, tokenizer
@@ -195,15 +196,13 @@ def count_parameters(model: Any) -> tuple[int, int]:
     return trainable, total
 
 
-def _git_commit() -> str | None:
-    try:
-        out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, timeout=5)
-        return out.stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-
-def _training_arguments(config: Mapping[str, Any], output_dir: str, has_eval: bool, report_to_wandb: bool) -> Any:
+def _training_arguments(
+    config: Mapping[str, Any],
+    output_dir: str,
+    has_eval: bool,
+    report_to_wandb: bool,
+    run_name: str,
+) -> Any:
     """Tạo `TrainingArguments` từ khối `training` của YAML."""
     from transformers import TrainingArguments
 
@@ -211,6 +210,7 @@ def _training_arguments(config: Mapping[str, Any], output_dir: str, has_eval: bo
     kwargs: dict[str, Any] = {
         "output_dir": output_dir,
         "num_train_epochs": float(t["num_train_epochs"]),
+        "max_steps": int(t.get("max_steps", -1)),  # > 0 thì dừng sau số bước này (chạy thử đo tốc độ)
         "per_device_train_batch_size": int(t["per_device_train_batch_size"]),
         "per_device_eval_batch_size": int(t["per_device_train_batch_size"]),
         "gradient_accumulation_steps": int(t["gradient_accumulation_steps"]),
@@ -227,7 +227,7 @@ def _training_arguments(config: Mapping[str, Any], output_dir: str, has_eval: bo
         "optim": str(t["optim"]),
         "seed": int(config["experiment"]["seed"]),
         "report_to": ["wandb"] if report_to_wandb else "none",
-        "run_name": str(config["experiment"]["name"]),
+        "run_name": run_name,
         "remove_unused_columns": False,  # bản ghi đã tokenize sẵn, không có cột thừa
     }
     # transformers 5 bỏ `warmup_ratio`, thay bằng `warmup_steps` nhận số thực trong [0, 1).
@@ -242,10 +242,18 @@ def train_qlora(
     config: Mapping[str, Any],
     train_records: Sequence[Mapping[str, Any]],
     val_records: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    run_name: str | None = None,
+    resume_from_checkpoint: bool | str | None = None,
 ) -> dict[str, Any]:
     """Huấn luyện QLoRA và lưu adapter vào `lora.adapter_dir`.
 
     Seed được đặt ở script gọi (`scripts/train_qlora.py`) trước khi đọc dữ liệu.
+
+    Args:
+        run_name: tên run W&B; mặc định `experiment.name`.
+        resume_from_checkpoint: `True` để chạy tiếp từ checkpoint mới nhất trong `adapter_dir`
+            (khi phiên Kaggle/Colab bị ngắt), hoặc đường dẫn một checkpoint cụ thể.
 
     Returns:
         Tóm tắt: số mẫu, số tham số huấn luyện, VRAM đỉnh, loss cuối, đường dẫn adapter.
@@ -260,9 +268,9 @@ def train_qlora(
     enable_thinking = bool(config.get("enable_thinking", False))
     adapter_dir = str(config["lora"]["adapter_dir"])
 
-    run = init_wandb(config, tags=["qlora", str(config["base_model"])])
-    if run is not None:
-        run.config.update({"git_commit": _git_commit()}, allow_val_change=True)
+    run_name = run_name or str(config["experiment"]["name"])
+    # init_wandb đã ghi toàn bộ config và mã commit git (Constitution III).
+    run = init_wandb(config, run_name=run_name, tags=["qlora", str(config["base_model"])])
 
     model, tokenizer = load_quantized_model(config)
     model = attach_lora(model, config)
@@ -290,7 +298,7 @@ def train_qlora(
 
     trainer = _Trainer(
         model=model,
-        args=_training_arguments(config, adapter_dir, bool(val_features), run is not None),
+        args=_training_arguments(config, adapter_dir, bool(val_features), run is not None, run_name),
         data_collator=CausalLMCollator(tokenizer.pad_token_id),
         train_dataset=train_features,
         eval_dataset=val_features,
@@ -298,7 +306,7 @@ def train_qlora(
     )
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
-    result = trainer.train()
+    result = trainer.train(resume_from_checkpoint=resume_from_checkpoint)
 
     Path(adapter_dir).mkdir(parents=True, exist_ok=True)
     trainer.model.save_pretrained(adapter_dir)  # chỉ lưu trọng số LoRA (vài chục MB), không lưu mô hình nền

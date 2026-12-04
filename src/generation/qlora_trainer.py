@@ -34,7 +34,6 @@ trên máy không có GPU.
 from __future__ import annotations
 
 import dataclasses
-import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -197,14 +196,6 @@ def count_parameters(model: Any) -> tuple[int, int]:
     return trainable, total
 
 
-def _git_commit() -> str | None:
-    try:
-        out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, timeout=5)
-        return out.stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-
 def _training_arguments(
     config: Mapping[str, Any],
     output_dir: str,
@@ -278,9 +269,8 @@ def train_qlora(
     adapter_dir = str(config["lora"]["adapter_dir"])
 
     run_name = run_name or str(config["experiment"]["name"])
+    # init_wandb đã ghi toàn bộ config và mã commit git (Constitution III).
     run = init_wandb(config, run_name=run_name, tags=["qlora", str(config["base_model"])])
-    if run is not None:
-        run.config.update({"git_commit": _git_commit()}, allow_val_change=True)
 
     model, tokenizer = load_quantized_model(config)
     model = attach_lora(model, config)

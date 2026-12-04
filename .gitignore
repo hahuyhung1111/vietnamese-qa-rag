@@ -17,8 +17,12 @@ venv/
 # Dữ liệu và trọng số lớn: KHÔNG đưa lên repo (dùng link tải ngoài)
 data/raw/*
 data/processed/*
+data/splits/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
+!data/splits/.gitkeep
+!data/splits/*.txt
+!data/splits/*.json
 !tests/fixtures/*.jsonl
 checkpoints/
 outputs/

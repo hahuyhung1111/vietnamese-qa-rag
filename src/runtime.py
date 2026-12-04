@@ -1,5 +1,7 @@
 """Tiện ích chạy thực nghiệm dùng chung: YAML config, cố định seed, W&B và kiểm định hợp đồng dữ liệu.
 
+Người sở hữu: Nguyễn Bảo Duy
+
 Mọi ràng buộc schema trong mô-đun này bám sát đặc tả tại:
 - specs/001-vietnamese-qa-rag/data-model.md
 - specs/001-vietnamese-qa-rag/contracts/data-schemas.md
@@ -11,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import subprocess
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -132,6 +135,24 @@ def set_seed(seed: int) -> None:
         pass
 
 
+def _get_git_commit() -> str:
+    """Lấy mã commit git ngắn hiện tại (`git rev-parse --short HEAD`), trả về `'unknown'` nếu lỗi."""
+    try:
+        repo_root = Path(__file__).resolve().parents[1]
+        proc = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        commit = proc.stdout.strip()
+        return commit if proc.returncode == 0 and commit else "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
 def init_wandb(
     config: Mapping[str, Any],
     *,
@@ -169,12 +190,15 @@ def init_wandb(
     project = str(wandb_cfg.get("project", "vietnamese-qa-rag"))
     entity = wandb_cfg.get("entity")
 
+    wandb_config = dict(config)
+    wandb_config["git_commit"] = _get_git_commit()
+
     return wandb.init(
         project=project,
         entity=entity,
         name=run_name or default_name,
         mode=mode,
-        config=dict(config),
+        config=wandb_config,
         tags=list(tags) if tags is not None else None,
     )
 

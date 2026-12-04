@@ -58,9 +58,9 @@ python scripts/build_corpus.py --config configs/corpus.yaml
 ```
 
 **Kết quả kỳ vọng**:
-- Sinh ra `data/processed/corpus.jsonl` và các tệp `wiki_{train_qa,val,test}.jsonl`, `law_{train,val,test}.jsonl`.
+- Sinh ra `data/processed/corpus.jsonl`, các tệp `wiki_{train_qa,val,test}.jsonl`, `law_{train,val,test}.jsonl` và danh sách ID chia tập cố định `data/splits/{wiki_val_titles,wiki_test_qids,law_val_qids,law_test_qids}.txt`.
 - Bộ kiểm định tự động khẳng định 0% trùng `title` giữa `wiki_train` và `wiki_val`, và 0% trùng câu hỏi giữa `law_train`/`law_val` với `law_test`.
-- Kiểm tra `git status --short` không thấy tệp nào dưới `data/` xuất hiện trong vùng theo dõi của Git.
+- Kiểm tra `git status --short` không thấy tệp nào dưới `data/raw/` hoặc `data/processed/` xuất hiện trong vùng theo dõi của Git (chỉ cho phép `data/splits/*.txt`).
 
 ---
 
@@ -103,8 +103,8 @@ python scripts/run_demo.py --config configs/demo.yaml
 ```
 **Kết quả kỳ vọng**:
 - Quá trình huấn luyện QLoRA hoàn tất trên 1 GPU T4 không gặp lỗi `CUDA out of memory`.
-- Sinh ra `outputs/hallucination_audit_100.jsonl` và `.csv` gồm đúng 100 mẫu đối chứng.
-- Ứng dụng Gradio mở tại `http://127.0.0.1:7860`, hiển thị câu trả lời (hoặc từ chối) cùng đầy đủ tiêu đề và nguyên văn các đoạn nguồn trích dẫn.
+- Sinh ra `outputs/hallucination_audit_100.jsonl` và `.csv` gồm đúng 100 mẫu ghép cặp đối chứng (30 mẫu `double_annotated=True`), cùng bảng thời gian phản hồi trung bình (`< 15 giây`/câu hỏi).
+- Ứng dụng Gradio mở tại `http://127.0.0.1:7860`, hiển thị câu trả lời (hoặc từ chối), thời gian phản hồi (`latency_sec`) cùng đầy đủ tiêu đề và nguyên văn các đoạn nguồn trích dẫn.
 
 ---
 

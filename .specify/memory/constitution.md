@@ -1,4 +1,24 @@
 <!--
+Sync Impact Report (2026-12-04 — v1.0.1 → v1.0.2)
+=================================================
+Version change: 1.0.1 → 1.0.2 (PATCH: đồng bộ mục Quy trình phát triển với mô hình
+1 feature — 3 User Stories song song trong specs/001-vietnamese-qa-rag/ và cập nhật
+trạng thái các tệp tuân thủ đã tạo trong repo).
+
+Modified sections:
+  - Quy trình phát triển: cập nhật từ "mỗi thành phần là một feature riêng" sang đặc tả
+    tập trung tại specs/001-vietnamese-qa-rag/ với 3 User Stories độc lập (US1, US2, US3).
+Added sections: không có
+Removed sections: không có
+
+Resolved items since v1.0.1:
+  ⏳ requirements.txt: đã lên lịch ghim từ pip freeze trên Kaggle T4 tại T055
+  ✅ docs/attribution.md và docs/ai-usage.md: đã khởi tạo trong repo
+  ✅ src/runtime.py và src/retrieval/base.py: đã bổ sung dòng "Người sở hữu"
+
+Deferred TODOs: giữ nguyên TODO(GROUP_NUMBER), TODO(INSTRUCTOR_ACCOUNTS).
+
+---- Báo cáo trước (2026-12-04 — v1.0.0 → v1.0.1) ----
 Sync Impact Report (2026-12-04)
 ==================
 Version change: 1.0.0 → 1.0.1 (PATCH: sửa tên người sở hữu cho khớp phân công đã chốt,
@@ -191,8 +211,11 @@ cho điểm tốt khi không vượt baseline nếu phân tích được nguyên
 
 ## Quy trình phát triển
 
-- Mỗi thành phần (QA, retrieval, generation, demo) là một feature Spec Kit riêng trong
-  `specs/`, đi qua specify → plan → tasks → implement → converge.
+- Hệ thống được đặc tả tập trung tại `specs/001-vietnamese-qa-rag/` (đi qua
+  specify → clarify → plan → tasks → analyze → implement → converge) và phân tách thành 3 User
+  Stories độc lập không đụng file theo 3 thành viên (`US1`: kho & retrieval; `US2`: extractive
+  QA; `US3`: generation, ảo giác & demo); các đợt mở rộng mới về sau (nếu có) tạo feature tiếp
+  theo trong `specs/`.
 - `/speckit-implement` PHẢI chạy theo từng phase nhỏ (ví dụ "chỉ làm phase Setup, rồi dừng").
   Sau mỗi phase, người sở hữu đọc hiểu code, chạy thử, cập nhật `docs/ai-usage.md` rồi mới
   commit.
@@ -216,4 +239,4 @@ cho điểm tốt khi không vượt baseline nếu phân tích được nguyên
 - Rà soát tuân thủ: cuối mỗi tuần, khi review chéo, kiểm tra các dòng **Kiểm tra** của từng
   nguyên tắc.
 
-**Version**: 1.0.1 | **Ratified**: 2026-11-08 | **Last Amended**: 2026-12-04
+**Version**: 1.0.2 | **Ratified**: 2026-11-08 | **Last Amended**: 2026-12-04

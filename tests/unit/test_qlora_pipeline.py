@@ -255,3 +255,24 @@ def test_generator_short_circuits_without_calling_model(config):
 def test_generator_prompt_uses_generation_prompt(config):
     gen = ScriptedGenerator(config, "")
     assert gen.build_prompt("Hỏi?", CTX3).endswith("<assistant>")
+
+
+# ---------------------------------------------------------------------------- T050
+def test_temporary_val_titles_are_deterministic_and_sized():
+    titles = [f"Bài {i}" for i in range(50)]
+    first = qd.make_temporary_val_titles(titles, 0.10, seed=42)
+    assert first == qd.make_temporary_val_titles(reversed(titles), 0.10, seed=42)
+    assert len(first) == 5 and first <= set(titles)
+
+
+def test_train_script_run_name(config):
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[2] / "scripts" / "train_qlora.py"
+    spec = importlib.util.spec_from_file_location("train_qlora_script", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    assert script.default_run_name(config) == "qlora-qwen3-4b-r16-attn"
+    with_mlp = {**config, "lora": {**config["lora"], "target_modules": ["q_proj", "gate_proj"]},
+                "training": {**config["training"], "max_steps": 30}}
+    assert script.default_run_name(with_mlp) == "qlora-qwen3-4b-r16-mlp-test30steps"

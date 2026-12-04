@@ -1,5 +1,7 @@
 """Hợp đồng giao diện truy hồi thống nhất (`Retriever`) và hàm kiểm định ứng viên truy hồi.
 
+Người sở hữu: Nguyễn Bảo Duy
+
 Mọi bộ truy hồi (BM25, Dense zero-shot, Dense DPR, Hybrid RRF, Cross-Encoder Reranker
 và MockRetriever) đều tuân thủ Protocol `Retriever` được định nghĩa tại đây.
 """

@@ -30,7 +30,7 @@ wandb:
 | `configs/retrieval.yaml` | TV2 (`retrieval`) | `bm25.k1`, `bm25.b`, `bm25.tokenizer` (`syllable`\|`word`), `dense.model_name` (`BAAI/bge-m3` / checkpoint DPR), `dpr.base_model` (`vinai/phobert-base-v2`), `dpr.temperature`, `dpr.hard_negatives`, `hybrid.k_rrf`, `hybrid.w_bm25`, `hybrid.w_dense`, `reranker.model_name` (`BAAI/bge-reranker-v2-m3`), `eval.ks` |
 | `configs/qa_xlmr.yaml` | TV1 (`qa`) | `model_name: "FacebookAI/xlm-roberta-base"`, `word_segment: false`, `max_len: 384`, `stride: 128`, `n_best_size: 20`, `max_answer_len: 40`, `null_threshold_grid` |
 | `configs/qa_phobert.yaml` | TV1 (`qa`) | `model_name: "vinai/phobert-base-v2"`, `word_segment: true`, `segmenter: "vncorenlp"`, `max_len: 256`, `stride: 64`, `n_best_size: 20`, `max_answer_len: 40`, `null_threshold_grid` |
-| `configs/generation_qlora.yaml` | TV3 (`generation`) | `base_model: "Qwen/Qwen3-4B"`, `enable_thinking: false`, `quantization.load_in_4bit: true`, `quantization.bnb_4bit_quant_type: "nf4"`, `lora.r: 16`, `lora.lora_alpha: 32`, `training.max_seq_len: 1536`, `training.gradient_checkpointing: true`, `retrieval_k: 5`, `nli_model: "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"`, `audit_sample_size: 100`, `prompt.system`, `prompt.context_template`, `prompt.user_template`, `prompt.refusal_text`, `prompt.refusal_patterns` |
+| `configs/generation_qlora.yaml` | TV3 (`generation`) | `base_model: "Qwen/Qwen3-4B"`, `enable_thinking: false`, `quantization.load_in_4bit: true`, `quantization.bnb_4bit_quant_type: "nf4"`, `lora.r: 16`, `lora.lora_alpha: 32`, `training.max_seq_len: 1536`, `training.gradient_checkpointing: true`, `qlora_data.{k_min,k_max,refusal_natural_ratio,refusal_drop_gold_ratio}`, `retrieval_k: 5`, `nli_model: "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"`, `audit_sample_size: 100`, `audit.{n_questions,strata,double_annotated,qids_path}`, `prompt.{system,context_template,user_template,refusal_text,refusal_patterns}` |
 | `configs/demo.yaml` | TV3 (`demo`) | `retriever_mode`, `reader_mode` (`generative`\|`extractive`), `top_k: 5`, `share: false`, `server_port: 7860`, `use_mock_fallback: false` |
 
 ---
@@ -49,7 +49,7 @@ Mọi script huấn luyện và đánh giá nhận tối thiểu `--config <path
 - **TV3 (`generation` & `demo`)**:
   - `python scripts/build_qlora_data.py --config configs/generation_qlora.yaml` -> sinh `data/processed/qlora_train.jsonl` và `qlora_val.jsonl` từ tập train sạch.
   - `python scripts/train_qlora.py --config configs/generation_qlora.yaml` -> tinh chỉnh QLoRA 4-bit NF4 trên 1 GPU 15 GB VRAM, lưu LoRA adapter vào `checkpoints/qlora/`.
-  - `python scripts/eval_rag.py --config configs/generation_qlora.yaml` -> đánh giá zero-shot LLM, QLoRA LLM và Extractive RAG baseline; xuất bảng `EM`/`F1`, `Citation Precision/Recall`, `False Answer/Abstention`, `NLI Faithfulness` và `outputs/hallucination_audit_100.{jsonl,csv}`.
+  - `python scripts/eval_rag.py --config configs/generation_qlora.yaml` -> đánh giá zero-shot LLM, QLoRA LLM và Extractive RAG baseline; xuất bảng `EM`/`F1`, `Answer Containment` (`Chứa đáp án`), `Citation Precision/Recall`, `False Answer/Abstention`, `NLI Faithfulness`, thời gian phản hồi trung bình (`latency_sec`) và `outputs/hallucination_audit_100.{jsonl,csv}`.
   - `python scripts/run_demo.py --config configs/demo.yaml` -> khởi chạy giao diện web Gradio.
 - **Tích hợp toàn hệ thống (Phase 6)**:
   - `python scripts/reproduce_all.py` -> chạy tuần tự các kịch bản đánh giá và xuất toàn bộ bảng kết quả báo cáo cuối vào `outputs/final_tables/`.
@@ -65,5 +65,5 @@ Mọi script huấn luyện và đánh giá nhận tối thiểu `--config <path
   - `reader_mode: Literal["generative", "extractive"]` — Lựa chọn bộ trả lời sinh (RAG) hoặc trích xuất (Reader Baseline).
   - `top_k: int` — Số đoạn tài liệu truy hồi (mặc định `5`, giới hạn `1..10`).
 - **Đầu ra hiển thị trên UI**:
-  1. **Khung Câu trả lời**: Văn bản trả lời kèm ký hiệu `[1]`, `[2]` hoặc thông báo từ chối rõ ràng khi thiếu căn cứ; nếu câu hỏi rỗng, hiển thị nhắc nhở nhập câu hỏi hợp lệ.
+  1. **Khung Câu trả lời**: Văn bản trả lời kèm ký hiệu `[1]`, `[2]` hoặc thông báo từ chối rõ ràng khi thiếu căn cứ, kèm hiển thị thời gian phản hồi (`latency_sec`) để kiểm chứng ngưỡng `< 15s`; nếu câu hỏi rỗng, hiển thị nhắc nhở nhập câu hỏi hợp lệ.
   2. **Bảng / Thẻ Nguồn Trích dẫn**: Danh sách các đoạn `contexts` (tô sáng các đoạn nằm trong `cited_ids`), mỗi thẻ hiển thị đủ: chỉ số `[i]`, `chunk.id`, `chunk.domain`, `chunk.title`, điểm số truy hồi, `chunk.source`, và nguyên văn `chunk.text`.

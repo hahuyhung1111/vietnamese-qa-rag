@@ -39,7 +39,7 @@ class Retriever(Protocol):
 
 ## 2. Hợp đồng Trả lời Hỏi đáp (`src/qa/reader.py` & `src/generation/generator.py`)
 
-Cả Extractive Reader Baseline (`src/qa/reader.py`) và Generative RAG (`src/generation/generator.py`) lẫn `MockReader` / `MockGenerator` ĐỀU PHẢI cung cấp hàm/phương thức tuân thủ chữ ký cố định sau:
+Cả Extractive Reader Baseline (`src/qa/reader.py`) và Generative RAG (`src/generation/generator.py`) lẫn `MockExtractiveReader` / `MockGenerativeReader` ĐỀU PHẢI cung cấp hàm/phương thức tuân thủ chữ ký cố định sau:
 
 ```python
 def answer(question: str, contexts: list[dict]) -> dict:
@@ -102,11 +102,17 @@ def evaluate_qa(
 ### 3.3 `src/evaluation/hallucination_metrics.py` (Phụ trách: Hà Huy Hưng)
 
 ```python
-def detect_semantic_abstention(text: str, cited_ids: list[str] | None = None) -> bool: ...
+def detect_semantic_abstention(text: str, cited_ids: list[str] | None = None) -> bool:
+    """Trả về True nếu câu trả lời thể hiện từ chối/nhắc nhập lại câu hỏi hợp lệ kèm cited_ids == []
+    (bao gồm các cụm từ chối tiếng Việt chuẩn hóa NFC và thông điệp câu hỏi rỗng 'vui lòng nhập câu hỏi')."""
+    ...
 def compute_citation_precision_recall(
     predicted_cited_ids: list[str],
     positive_ids: set[str],
 ) -> tuple[float, float]: ...
+def compute_answer_containment(prediction: str, ground_truths: list[str]) -> float:
+    """Bỏ ký hiệu [n], chuẩn hóa tiếng Việt và kiểm tra đáp án chuẩn có nằm nguyên trong câu trả lời không."""
+    ...
 def compute_nli_faithfulness(
     answer_text: str,
     cited_contexts: list[dict],
@@ -116,9 +122,14 @@ def evaluate_rag_and_hallucination(
     records: list[dict],
     nli_scorer: object | None = None,
     audit_sample_size: int = 100,
+    double_annotated_size: int = 30,
     seed: int = 42,
 ) -> tuple[dict[str, float], list[dict]]:
-    """Trả về (summary_metrics, stratified_audit_samples_100)."""
+    """Đánh giá độc lập theo từng hệ thống (records mang khóa 'system': 'zero_shot' | 'qlora')
+    với EM/F1/Answer Containment (fallback nội bộ nếu chưa có src.evaluation.qa_metrics),
+    Citation P/R, False Answer/Abstention, NLI Faithfulness; xuất 100 mẫu ghép cặp
+    (cùng 50 qid phân tầng × 2 hệ thống, đánh dấu 30 mẫu double_annotated=True).
+    Trả về (summary_metrics, stratified_audit_samples_100)."""
 ```
 
 ---

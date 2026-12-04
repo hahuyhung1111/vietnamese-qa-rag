@@ -9,15 +9,15 @@
 Xây dựng hoàn chỉnh hệ thống Hỏi đáp Tiếng Việt đa miền kết hợp **Extractive QA** và **Retrieval-Augmented Generation (RAG)** trên tối thiểu hai miền bắt buộc (Bách khoa từ UIT-ViQuAD 2.0 + Wikipedia nhiễu, Pháp luật từ Zalo AI Legal >61k điều luật) và hỗ trợ mở rộng miền Giáo dục (quy chế đào tạo ĐHQGHN), tổ chức song song theo 3 nhánh độc lập không xung đột Git giữa 3 thành viên:
 1. **Phân hệ Kho tài liệu & Truy hồi (`src/retrieval/` + `src/evaluation/retrieval_metrics.py`)**: Chuẩn hóa `corpus.jsonl` và `<domain>_eval.jsonl` chống rò rỉ dữ liệu; triển khai 4 cấp độ truy hồi qua cùng giao diện `Retriever.retrieve(query, k)` gồm BM25 tự cài đặt (so sánh tách âm tiết và tách từ `underthesea`/`py_vncorenlp`), Dense zero-shot `BAAI/bge-m3` + `FAISS`, Bi-encoder DPR khởi tạo từ `vinai/phobert-base-v2` tự huấn luyện bằng InfoNCE contrastive loss (in-batch negatives + BM25 hard negatives), Hybrid RRF tự cài đặt và Cross-encoder Reranker `BAAI/bge-reranker-v2-m3`; đánh giá bằng `Recall@1/5/10/20` và `MRR@10` tự cài đặt tách biệt theo miền.
 2. **Phân hệ Extractive QA & Reader Baseline (`src/qa/` + `src/evaluation/qa_metrics.py`)**: Chia tách UIT-ViQuAD 2.0 không rò rỉ bài viết (`validation` gốc làm Test cuối, 10% `train` theo `title` làm Val nội bộ); đối chiếu `FacebookAI/xlm-roberta-base` (không tách từ) và `vinai/phobert-base-v2` (tách từ + tự cài thuật toán căn chỉnh offset span), tự cài cửa sổ trượt (`max_len`/`stride`) và hậu xử lý start/end logits kèm ngưỡng `no-answer` kiểu SQuAD 2.0; tự cài `EM`/`F1` và cung cấp `answer(question, contexts)` làm Extractive RAG baseline.
-3. **Phân hệ Sinh RAG, Kiểm định Ảo giác & Chatbot Demo (`src/generation/` + `src/demo/` + `src/evaluation/hallucination_metrics.py`)**: Sử dụng `Qwen/Qwen3-4B` (`enable_thinking=False`, lượng tử hóa 4-bit NF4 `bitsandbytes`, hỗ trợ đối chiếu `Qwen/Qwen2.5-7B-Instruct`), kiến tạo dữ liệu QLoRA từ tập huấn luyện sạch và tinh chỉnh `PEFT` (gradient checkpointing, chuỗi 1k–2k token) trong giới hạn 1 GPU Tesla T4 15 GB; hậu xử lý lọc `cited_ids` hợp lệ và nhận diện từ chối theo cụm ngữ nghĩa; đánh giá `EM`/`F1`, `Citation Precision/Recall`, ảo giác (`NLI`/`LLM-as-judge` + xuất 100 mẫu chấm tay) và phục vụ qua web UI `Gradio`.
+3. **Phân hệ Sinh RAG, Kiểm định Ảo giác & Chatbot Demo (`src/generation/` + `src/demo/` + `src/evaluation/hallucination_metrics.py`)**: Sử dụng `Qwen/Qwen3-4B` (`enable_thinking=False`, lượng tử hóa 4-bit NF4 `bitsandbytes`, hỗ trợ đối chiếu `Qwen/Qwen2.5-7B-Instruct`), kiến tạo dữ liệu QLoRA từ tập huấn luyện sạch (30% mẫu từ chối, $k \in [1, 5]$, giới hạn `max_seq_len = 1536` token) và tinh chỉnh `PEFT` (gradient checkpointing) trong giới hạn 1 GPU Tesla T4 15 GB; hậu xử lý lọc `cited_ids` hợp lệ và nhận diện từ chối theo cụm ngữ nghĩa; đánh giá `EM`/`F1`, `Answer Containment`, `Citation Precision/Recall`, ảo giác (`NLI`/`LLM-as-judge` + xuất 100 mẫu ghép cặp có 30 mẫu chấm kép) và phục vụ qua web UI `Gradio`.
 
 ## Technical Context
 
 **Language/Version**: Python 3.11+
 
-**Primary Dependencies**: `torch>=2.2`, `transformers>=4.44`, `datasets>=2.20`, `accelerate>=0.33`, `peft>=0.12`, `bitsandbytes>=0.43`, `sentence-transformers>=3.0`, `faiss-cpu>=1.8`, `underthesea>=6.8`, `py_vncorenlp>=0.1.4`, `pymupdf>=1.24`, `beautifulsoup4>=4.12`, `wandb>=0.17`, `gradio>=4.40`, `numpy`, `pandas`, `scikit-learn`, `pyyaml`, `pytest`
+**Primary Dependencies**: `torch>=2.2`, `transformers>=4.44`, `datasets>=2.20`, `accelerate>=0.33`, `peft>=0.12`, `bitsandbytes>=0.43`, `sentence-transformers>=3.0`, `sentencepiece>=0.2`, `protobuf>=4.25`, `faiss-cpu>=1.8`, `underthesea>=6.8`, `py_vncorenlp>=0.1.4`, `pymupdf>=1.24`, `beautifulsoup4>=4.12`, `pytest>=8.0`, `wandb>=0.17`, `gradio>=4.40`, `numpy`, `pandas`, `scikit-learn`, `tqdm`, `pyyaml` (sẽ ghim cứng `==` từ `pip freeze` Kaggle T4 tại `T055` theo Nguyên tắc I).
 
-**Storage**: Tệp JSONL chuẩn hóa trong `data/processed/` (`corpus.jsonl`, `*_val.jsonl`, `*_test.jsonl`, `qlora_train.jsonl`), chỉ mục `FAISS` (`*.faiss`) trong `indexes/`, checkpoint/LoRA adapter trong `checkpoints/`, bảng kết quả & mẫu chấm tay trong `outputs/` (toàn bộ loại trừ khỏi Git qua `.gitignore`; dữ liệu giả lập kiểm thử lưu tại `tests/fixtures/`).
+**Storage**: Tệp JSONL chuẩn hóa trong `data/processed/` (`corpus.jsonl`, `*_val.jsonl`, `*_test.jsonl`, `qlora_train.jsonl`), chỉ mục `FAISS` (`*.faiss`) trong `indexes/`, checkpoint/LoRA adapter trong `checkpoints/`, bảng kết quả & mẫu chấm tay trong `outputs/` (toàn bộ loại trừ khỏi Git qua `.gitignore`). Các tệp danh sách ID chia tập cố định trong `data/splits/*.txt`, dữ liệu giả lập kiểm thử tại `tests/fixtures/` và tài liệu nguồn/AI tại `docs/{attribution,ai-usage}.md` được commit vào Git.
 
 **Testing**: `pytest` (kiểm thử hợp đồng `tests/contract/` và kiểm thử đơn vị `tests/unit/` sử dụng bộ dữ liệu giả lập `tests/fixtures/` và `tests/mocks.py`, không cần tải mô hình lớn khi chạy CI cục bộ).
 
@@ -35,18 +35,18 @@ Xây dựng hoàn chỉnh hệ thống Hỏi đáp Tiếng Việt đa miền k�
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-### Pre-Phase 0 Gate Evaluation
+### Pre-Phase 0 Gate Evaluation (Constitution v1.0.2)
 
-- **Cổng 1 — Quyền sở hữu thuật toán (NON-NEGOTIABLE)**: **PASS**. Không dùng `rank_bm25`, `evaluate` hay wrapper đóng gói sẵn cho bất kỳ thành phần nào trong 7 hạng mục tự cài đặt (BM25, RRF, vòng lặp Bi-encoder InfoNCE, căn chỉnh offset PhoBERT, sliding window + hậu xử lý SQuAD 2.0, pipeline dữ liệu QLoRA, các hàm `EM`/`F1`/`Recall@k`/`MRR`).
-- **Cổng 2 — Toàn vẹn dữ liệu & Chống rò rỉ (NON-NEGOTIABLE)**: **PASS**. `wiki_test` dùng 100% `validation` gốc UIT-ViQuAD 2.0; `wiki_val` tách 10% từ `train` theo `title`; `Zalo Legal` khử trùng lặp `queries` và loại bỏ toàn bộ câu hỏi giao train/test trước khi tách `law_val`; dữ liệu và trọng số nằm ngoài Git (`.gitignore`).
-- **Cổng 3 — Kiến trúc 5 phân hệ & Hợp đồng cố định**: **PASS**. Giữ đúng 5 gói thư mục `src/{retrieval,qa,generation,evaluation,demo}` (chỉ bổ sung tệp phẳng `src/runtime.py` cho nạp YAML/seed/W&B mà không tạo phân hệ thứ 6); khóa chuẩn `corpus.jsonl`, `<domain>_eval.jsonl`, `Retriever.retrieve` và `answer(question, contexts)`.
-- **Cổng 4 — Trung thực với ngữ cảnh & Chống ảo giác**: **PASS**. Thiết kế hậu xử lý lọc `cited_ids` hợp lệ ở cả Reader (`src/qa/`) và Generator (`src/generation/`), buộc `cited_ids == []` khi từ chối, nhận diện từ chối theo cụm ngữ nghĩa tiếng Việt và kiểm định qua NLI/chấm tay 100 mẫu.
-- **Cổng 5 — Tái lập & Ngân sách 1 GPU 15–16 GB VRAM**: **PASS**. Mọi kịch bản đọc `configs/*.yaml`, cố định seed qua `src/runtime.py`, log `wandb` project `vietnamese-qa-rag`; sử dụng `4-bit NF4`, `PEFT` QLoRA, `gradient_checkpointing`, `fp16` và độ dài chuỗi `1024–2048` đã kiểm chứng thực tế trên T4.
-- **Cổng 6 — Minh bạch mã nguồn & Tối giản (YAGNI)**: **PASS**. Mỗi thuật toán tự cài đặt đặt trong mô-đun đơn chức năng rõ ràng với type hints và docstring công thức/tensor shapes; không dùng abstraction đa tầng dư thừa; tách tệp hoàn toàn theo 3 thành viên.
+- **Nguyên tắc I — Tái lập được (NON-NEGOTIABLE)**: **PASS**. `requirements.txt` đã lên lịch ghim phiên bản chính xác `==` từ môi trường Kaggle T4 tại `T055`, mọi cấu hình (kể cả prompt) nằm trong `configs/*.yaml` với `set_seed` cố định, `scripts/` tái tạo từng bảng kết quả và `README.md` đủ 4 mục (`Cài đặt`, `Tải dữ liệu`, `Huấn luyện`, `Đánh giá`).
+- **Nguyên tắc II — Dữ liệu và trọng số ngoài repo**: **PASS**. `data/raw/`, `data/processed/`, `indexes/`, `checkpoints/` bị `.gitignore` chặn; riêng tệp danh sách ID chia tập (`data/splits/*.txt`) được commit để cố định thí nghiệm; `wiki_test` dùng `validation` gốc và `Zalo Legal` khử trùng lặp/giao train-test.
+- **Nguyên tắc III — Theo dõi thí nghiệm và quá trình**: **PASS**. Toàn bộ script qua `src/runtime.py` log config/metric lên W&B (`vietnamese-qa-rag`); tách hoàn toàn tệp theo 3 nhánh/3 thành viên (`retrieval_metrics.py`, `qa_metrics.py`, `hallucination_metrics.py`) để commit nhỏ đều đặn không đụng hàng.
+- **Nguyên tắc IV — Nguyên bản và ghi nguồn (NON-NEGOTIABLE)**: **PASS**. Tự cài đặt 100% phần lõi học thuật (BM25, Hybrid RRF, vòng lặp Bi-encoder InfoNCE, căn chỉnh offset PhoBERT, sliding window + hậu xử lý SQuAD 2.0, dữ liệu QLoRA, các hàm `EM`/`F1`/`Recall@k`/`MRR`); ghi đầy đủ bảng phân định, model, dataset và license vào `docs/attribution.md`.
+- **Nguyên tắc V — Hiểu được và khai báo AI (NON-NEGOTIABLE)**: **PASS**. Mọi tệp `.py` khác rỗng trong `src/` đều mang header `Người sở hữu: <tên>` ở docstring đầu tệp, có type hints & docstring công thức/tensor shapes rõ ràng, và khai báo dùng AI tại `docs/ai-usage.md`.
+- **Nguyên tắc VI — Thí nghiệm có kiểm soát và trung thực**: **PASS**. Mỗi phân hệ chạy baseline trước phương pháp chính (`XLM-R`, `BM25`, `LLM zero-shot`), ablation đổi từng yếu tố qua YAML, kiểm định trên tập test cố định (`data/splits/*.txt`) và đo độ trung thực/ảo giác qua NLI + 100 mẫu ghép cặp chấm tay.
 
 ### Post-Phase 1 Design Re-check
 
-- **Cổng 1–6 sau thiết kế [data-model.md](./data-model.md) và `contracts/`**: **PASS**. Toàn bộ 6 thực thể dữ liệu, hợp đồng tệp JSONL, giao diện `Retriever.retrieve` / `answer`, phân tách 3 tệp metrics (`retrieval_metrics.py`, `qa_metrics.py`, `hallucination_metrics.py`) và quy trình giả lập `tests/mocks.py` khớp 100% với Hiến pháp v1.0.0 và không phát sinh ngoại lệ nào cần ghi nhận ở *Complexity Tracking*.
+- **Nguyên tắc I–VI sau thiết kế [data-model.md](./data-model.md) và `contracts/`**: **PASS**. Toàn bộ 6 thực thể dữ liệu, hợp đồng tệp JSONL, khóa danh sách chia tập tất định `data/splits/*.txt`, giao diện `Retriever.retrieve` / `answer`, phân tách 3 tệp metrics và quy trình giả lập `tests/mocks.py` khớp 100% với Hiến pháp `v1.0.2` và không phát sinh ngoại lệ nào cần ghi nhận ở *Complexity Tracking*.
 
 ## Project Structure
 
@@ -73,7 +73,7 @@ src/
 ├── runtime.py                      # Dùng chung: load_config, set_seed, init_wandb
 ├── retrieval/                      # [TV2: Nguyễn Bảo Duy]
 │   ├── __init__.py
-│   ├── base.py                     # Protocol Retriever & validate_results()
+│   ├── base.py                     # Protocol Retriever & validate_retrieval_candidates()
 │   ├── tokenizers.py               # Tách âm tiết vs tách từ (py_vncorenlp / underthesea)
 │   ├── chunker.py                  # Cắt đoạn văn giữ nguyên tiêu đề/chương/điều
 │   ├── corpus_builder.py           # Chuẩn hóa corpus.jsonl, *_eval.jsonl & assert chống rò rỉ

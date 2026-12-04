@@ -73,8 +73,21 @@ Tài liệu này khóa cứng cấu trúc tệp JSONL trao đổi giữa các ph
 
 ---
 
-## 4. Ràng buộc Kiểm định Tự động Chống Rò rỉ (Bắt buộc Chạy Sau Khi Tạo Dữ liệu)
+## 4. Quy tắc Chia Tập Tất định & Kiểm định Tự động Chống Rò rỉ
 
+### 4.1 Tệp khóa danh sách chia tập (`data/splits/*.txt`, commit vào Git)
+- **Đường dẫn**:
+  - `data/splits/wiki_val_titles.txt` (danh sách `title` thuộc 10% tập `wiki_val`)
+  - `data/splits/wiki_test_qids.txt` (danh sách `qid` thuộc tập `wiki_test` từ `validation` gốc)
+  - `data/splits/law_val_qids.txt`, `data/splits/law_test_qids.txt` (danh sách `qid` thuộc `law_val` và `law_test` sau khi khử trùng lặp & loại giao `train`/`test`)
+  - `data/splits/audit_qids.txt` (danh sách 50 `qid` cố định dùng cho bảng chấm tay ghép cặp 100 mẫu của `US3`)
+- **Thuật toán tách `ViQuAD` tất định (dùng chung cho `US1` và `US2`)**:
+  1. Chuẩn hóa Unicode NFC toàn bộ `title` trong `UIT-ViQuAD 2.0 train`.
+  2. Lấy `titles = sorted(set(titles))`, xáo tại chỗ bằng `random.Random(seed).shuffle(titles)` (`seed = 42` mặc định).
+  3. Chọn `n_val = max(1, int(len(titles) * 0.10))`; lấy `val_titles = titles[:n_val]` và `train_titles = titles[n_val:]`.
+  4. **Quyền ghi / đọc không đụng Git**: `US1` (`src/retrieval/corpus_builder.py`) là bên duy nhất ghi ra `data/splits/{wiki_val_titles,wiki_test_qids,law_val_qids,law_test_qids}.txt`; `US2` (`src/qa/data_utils.py`) đọc `data/splits/wiki_val_titles.txt` nếu đã tồn tại, hoặc tự tính y hệt thuật toán trên trong bộ nhớ mà **không** ghi tệp vào `data/splits/`. `US3` (`src/evaluation/hallucination_metrics.py`) ghi `data/splits/audit_qids.txt`.
+
+### 4.2 Kiểm định Bắt buộc Sau Khi Tạo Dữ liệu
 1. `assert set(wiki_train_titles).isdisjoint(set(wiki_val_titles))`
 2. `assert set(wiki_train_titles).isdisjoint(set(wiki_test_titles))` (nếu có trùng tiêu đề từ bản gốc hoặc Wikipedia nhiễu phải kiểm tra tách rời tập `Positive` và không dùng `wiki_test` vào bất kỳ bước huấn luyện/dò ngưỡng nào).
 3. `assert len(law_test_qids) == len(set(law_test_questions))` (đã khử trùng lặp nội dung câu hỏi).

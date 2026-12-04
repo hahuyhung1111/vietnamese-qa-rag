@@ -1,0 +1,30 @@
+# Cấu hình Chatbot Demo Gradio (US3).
+# Người sở hữu: Hà Huy Hưng
+# Chạy thử khi chưa có kho/retriever thật:
+#   python scripts/run_demo.py --config configs/demo.yaml --override use_mock_fallback=true
+
+experiment:
+  name: "demo"
+  seed: 42
+  output_dir: "outputs/demo"
+
+wandb:
+  enabled: false
+  project: "vietnamese-qa-rag"
+  mode: "disabled"
+
+retriever_mode: "hybrid"            # "bm25" | "dense" | "hybrid" | "rerank"
+reader_mode: "generative"           # "generative" (Qwen) | "extractive" (PhoBERT/XLM-R)
+domain_filter: "all"                # "all" | "wiki" | "law" | "edu"
+top_k: 5                            # giới hạn 1..10 trên giao diện
+top_k_max: 10
+
+corpus_path: "data/processed/corpus.jsonl"
+generation_config: "configs/generation_qlora.yaml"
+use_lora_adapter: true              # false: chạy Qwen zero-shot
+
+empty_question_message: "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."
+
+share: false
+server_port: 7860
+use_mock_fallback: false            # true: dùng tests/mocks.py thay cho kho và mô hình thật

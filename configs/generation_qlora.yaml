@@ -1,0 +1,88 @@
+# Cấu hình phân hệ sinh câu trả lời RAG, QLoRA và đánh giá ảo giác (US3).
+# Người sở hữu: Hà Huy Hưng
+# Mọi siêu tham số, kể cả prompt, nằm ở đây (Constitution, Nguyên tắc I).
+
+experiment:
+  name: "gen-qwen3-4b"
+  seed: 42
+  output_dir: "outputs/gen-qwen3-4b"
+
+wandb:
+  enabled: true
+  project: "vietnamese-qa-rag"
+  mode: "online"          # "online" | "offline" | "disabled"
+
+# Mô hình nền. Đổi sang "Qwen/Qwen2.5-7B-Instruct" để đối chiếu (đã thử chạy được trên T4).
+base_model: "Qwen/Qwen3-4B"
+enable_thinking: false    # Qwen3: tắt chế độ suy luận trung gian
+
+quantization:
+  load_in_4bit: true
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+  bnb_4bit_compute_dtype: "float16"   # T4 không hỗ trợ bfloat16
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: ["q_proj", "k_proj", "v_proj", "o_proj"]
+  adapter_dir: "checkpoints/qlora"
+
+training:
+  max_seq_len: 1536                 # mẫu dài hơn thì bỏ bớt đoạn nhiễu, không cắt câu trả lời
+  gradient_checkpointing: true
+  optim: "paged_adamw_8bit"
+  learning_rate: 2.0e-4             # giá trị khởi đầu, sẽ chỉnh theo loss trên val
+  num_train_epochs: 1
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 16
+  warmup_ratio: 0.03
+  fp16: true
+  logging_steps: 10
+  eval_steps: 200
+
+# Dữ liệu huấn luyện QLoRA (T045). Mẫu từ chối chiếm tổng 30%.
+qlora_data:
+  train_path: "data/processed/qlora_train.jsonl"
+  val_path: "data/processed/qlora_val.jsonl"
+  refusal_natural_ratio: 0.20       # câu không có đáp án của ViQuAD (lấy mẫu con có seed)
+  refusal_drop_gold_ratio: 0.10     # câu có đáp án nhưng rút đoạn vàng khỏi ngữ cảnh
+  k_min: 1                          # số đoạn mỗi mẫu chọn ngẫu nhiên trong [k_min, k_max]
+  k_max: 5
+  distractor_source: "bm25"         # đoạn nhiễu lấy từ BM25 của US1
+
+generation:
+  max_new_tokens: 256
+  do_sample: false                  # greedy để kết quả tái lập được
+
+retrieval_k: 5                      # số đoạn đưa vào LLM khi đánh giá và demo
+
+nli_model: "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+
+# Chấm tay ghép cặp: 50 câu hỏi x (zero-shot, QLoRA) = 100 mẫu
+audit_sample_size: 100
+audit:
+  n_questions: 50
+  strata: {wiki_has_answer: 25, wiki_no_answer: 15, law: 10}
+  double_annotated: 30
+  qids_path: "data/splits/audit_qids.txt"
+  output_jsonl: "outputs/hallucination_audit_100.jsonl"
+  output_csv: "outputs/hallucination_audit_100.csv"
+
+prompt:
+  # {refusal_text} được thay bằng prompt.refusal_text khi dựng prompt.
+  system: >-
+    Bạn là trợ lý hỏi đáp. Chỉ dựa vào các tài liệu được cung cấp để trả lời bằng tiếng Việt.
+    Ghi số tài liệu làm nguồn ngay sau thông tin lấy từ tài liệu đó, ví dụ [1].
+    Nếu tài liệu không chứa thông tin để trả lời, hãy trả lời đúng một câu: {refusal_text}
+  context_template: "[{idx}] {title}: {text}"
+  user_template: "Tài liệu:\n{contexts}\n\nCâu hỏi: {question}"
+  refusal_text: "Không tìm thấy thông tin trong tài liệu."
+  # So khớp sau khi chuẩn hóa NFC, chữ thường và gộp khoảng trắng.
+  refusal_patterns:
+    - "không tìm thấy thông tin"
+    - "không có thông tin"
+    - "tài liệu không đề cập"
+    - "không đủ thông tin"
+    - "không có căn cứ"

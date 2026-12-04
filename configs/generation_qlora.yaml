@@ -26,6 +26,8 @@ lora:
   r: 16
   lora_alpha: 32
   lora_dropout: 0.05
+  # Chạy trước với attention. Nếu còn dư VRAM/thời gian GPU thì so sánh thêm bản gắn cả MLP
+  # (thêm "gate_proj", "up_proj", "down_proj", theo bài QLoRA) và sửa research.md mục 6 cho khớp.
   target_modules: ["q_proj", "k_proj", "v_proj", "o_proj"]
   adapter_dir: "checkpoints/qlora"
 
@@ -41,20 +43,29 @@ training:
   fp16: true
   logging_steps: 10
   eval_steps: 200
+  save_steps: 200                   # Kaggle có thể ngắt phiên: lưu adapter giữa chừng
+  save_total_limit: 2
 
 # Dữ liệu huấn luyện QLoRA (T045). Mẫu từ chối chiếm tổng 30%.
 qlora_data:
   train_path: "data/processed/qlora_train.jsonl"
   val_path: "data/processed/qlora_val.jsonl"
+  stats_path: "outputs/qlora_data_stats.json"
   refusal_natural_ratio: 0.20       # câu không có đáp án của ViQuAD (lấy mẫu con có seed)
   refusal_drop_gold_ratio: 0.10     # câu có đáp án nhưng rút đoạn vàng khỏi ngữ cảnh
   k_min: 1                          # số đoạn mỗi mẫu chọn ngẫu nhiên trong [k_min, k_max]
   k_max: 5
-  distractor_source: "bm25"         # đoạn nhiễu lấy từ BM25 của US1
+  distractor_source: "bm25"         # "bm25" (retriever của US1) | "random" (đoạn ngẫu nhiên bài khác)
+  distractor_pool_k: 20             # số ứng viên lấy từ retriever trước khi lọc
+  max_train_samples: 6000           # giới hạn theo thời gian GPU Kaggle; chỉnh sau khi đo tốc độ
+  max_val_samples: 300
+  # Câu trả lời mục tiêu cho mẫu có đáp án: đáp án ngắn của ViQuAD kèm số đoạn vàng.
+  answer_template: "{answer} [{idx}]."
 
 generation:
   max_new_tokens: 256
   do_sample: false                  # greedy để kết quả tái lập được
+  empty_question_message: "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."
 
 retrieval_k: 5                      # số đoạn đưa vào LLM khi đánh giá và demo
 

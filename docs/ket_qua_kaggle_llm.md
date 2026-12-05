@@ -71,7 +71,8 @@ VRAM đỉnh tăng nhanh hơn tỉ lệ thuận ở mức 4k token (gấp đôi 
 # Lần chạy 2 (2026-12-05): Qwen3-4B zero-shot trên tập val nội bộ ViQuAD
 
 Notebook: `notebooks/02_zero_shot_val.ipynb`, code nhánh `main` sau PR #5 (`fa50121`). GPU: Tesla T4 (Kaggle).
-W&B: `gen-qwen3-4b-zeroshot-val300-k1`, `gen-qwen3-4b-zeroshot-val300-k3`.
+W&B (project `vietnamese-qa-rag`): `gen-qwen3-4b-zeroshot-val300-k1` (run `zh6tgzv7`), `gen-qwen3-4b-zeroshot-val300-k3`
+(run `plwizdh3`); mỗi run có bảng 300 câu trả lời (`predictions`).
 
 **Thiết lập**
 

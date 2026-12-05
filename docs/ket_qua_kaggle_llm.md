@@ -82,12 +82,14 @@ W&B (project `vietnamese-qa-rag`): `gen-qwen3-4b-zeroshot-val300-k1` (run `zh6tg
 - Ngữ cảnh "truy hồi hoàn hảo": đoạn gốc của câu hỏi (đoạn vàng, hoặc đoạn bẫy với câu không có đáp án) + `k − 1`
   đoạn nhiễu ngẫu nhiên từ bài khác, xáo vị trí. Đo riêng khả năng đọc của LLM, là cận trên so với khi có retriever.
 - Prompt và hậu xử lý lấy từ `configs/generation_qlora.yaml`; greedy, `max_new_tokens = 256`, tắt thinking.
+- Chấm bằng `src/evaluation/hallucination_metrics.py` (T048): bỏ `[n]` và dấu câu, đáp án chuẩn phải là một dãy
+  từ liên tiếp trong câu trả lời; từ chối = có cụm từ chối và không còn trích dẫn hợp lệ.
 
 **Kết quả**
 
 | Chỉ số | Tính trên | k = 1 | k = 3 |
 |---|---|---|---|
-| Chứa đáp án (`answer_containment`) | 217 câu có đáp án | 0,742 | 0,733 |
+| Chứa đáp án (`answer_containment`) | 217 câu có đáp án | 0,747 | 0,742 |
 | Recall từ của đáp án ≥ 0,8 | 217 câu có đáp án | 0,876 | 0,866 |
 | F1 theo từ (trung bình) | 217 câu có đáp án | 0,345 | 0,299 |
 | Trích đúng đoạn vàng | 217 câu có đáp án | 0,995 | 0,972 |
@@ -105,7 +107,7 @@ W&B (project `vietnamese-qa-rag`): `gen-qwen3-4b-zeroshot-val300-k1` (run `zh6tg
   trích dẫn, hầu như không từ chối nhầm.
 - **"Chứa đáp án" đánh giá thấp hơn thực tế.** Đáp án chuẩn của ViQuAD thường kèm chữ thừa ("**lên đến** 15.000.000
   người") hoặc mô hình diễn đạt khác thứ tự ("đồng hồ cát không bị ảnh hưởng bởi chuyển động của tàu"). Trong
-  52–55 câu không chứa nguyên chuỗi, 29 câu vẫn chứa ≥ 80% số từ của đáp án. Cần chấm tay để biết tỉ lệ đúng thật.
+  50–54 câu không chứa nguyên cụm, 27–28 câu vẫn chứa ≥ 80% số từ của đáp án. Cần chấm tay để biết tỉ lệ đúng thật.
 - **F1 thấp (0,30–0,35) vì mô hình trả lời thành câu dài** (trung vị 29–33 từ), không phải vì sai: recall từ của đáp án
   trung bình 0,91 nhưng precision thấp. 73–82/300 câu có thêm câu thừa kiểu "Thông tin này được trích dẫn từ tài liệu [n]."
 - **Điểm yếu chính là câu không có đáp án:** 70–80% vẫn bị trả lời. Trong các câu trả lời bừa đó, 45/66 (k = 1) và

@@ -132,9 +132,31 @@ ngẫu nhiên (6.000 mẫu train, 300 mẫu val, 30% mẫu từ chối). GPU: Ka
 | `train_loss` trung bình 30 bước | 0,732 |
 | `eval_loss` sau 30 bước (300 mẫu val) | 0,271 |
 
-**Phát hiện: `Trainer` đã chạy DataParallel trên cả 2 GPU**, dù mô hình được đặt lên GPU 0: 30 bước xử lý 960 mẫu
-(0,395 mẫu/giây × 2432 giây; `epoch` = 0,16 = 960/6000), tức 32 mẫu mỗi bước thay vì 16. Batch hiệu dụng vì vậy phụ
-thuộc số GPU của máy (Kaggle 2, Colab 1). Đã sửa: `gradient_accumulation_for` chia số bước tích lũy cho số GPU để
-batch hiệu dụng luôn là 16 (Kaggle T4 x2: 2 GPU × 8 bước tích lũy). Cần chạy thử lại để đo giây/bước sau khi sửa.
+**Phát hiện: batch thật là 32 thay vì 16.** 30 bước xử lý 960 mẫu (0,395 mẫu/giây × 2432 giây; `epoch` = 0,16 =
+960/6000). Nguyên nhân (xác nhận ở lần chạy 4 và trong mã nguồn `transformers`): `Trainer` tính batch mỗi lượt của bộ
+nạp dữ liệu là `per_device_train_batch_size × số GPU` = 1 × 2 = 2, nhưng không bọc DataParallel cho mô hình 4-bit
+("quantized models do not support DP"). Mỗi lượt vì vậy đưa 2 mẫu vào một mình GPU 0, và batch hiệu dụng là
+2 × 16 bước tích lũy = 32, phụ thuộc số GPU của máy (Kaggle 2, Colab 1). Đã sửa: `gradient_accumulation_for` chia số
+bước tích lũy cho số GPU để batch hiệu dụng luôn là 16.
 
-Ước lượng: khoảng 2,5 giây/mẫu trên T4 x2, nên 1 epoch 6.000 mẫu mất khoảng 4,2 giờ.
+# Lần chạy 4 (2026-12-05): QLoRA chạy thử 30 bước sau khi sửa batch
+
+Cùng dữ liệu và lệnh như lần chạy 3, code `main` sau PR #7 (`0212d86`). Kaggle T4 x2.
+
+| Số đo | Lần chạy 3 (batch 32) | Lần chạy 4 (batch 16) |
+|---|---|---|
+| Số GPU / bước tích lũy / batch hiệu dụng | 2 / 16 / 32 | 2 / 8 / 16 |
+| Thời gian 30 bước | 2432 giây | 1195 giây |
+| Giây / bước | 81,1 | 39,8 |
+| Mẫu / giây | 0,395 | 0,402 |
+| `epoch` sau 30 bước | 0,16 | 0,08 |
+| VRAM đỉnh GPU 0 / GPU 1 | 10,35 GB / (chưa đo) | 10,30 GB / **0** |
+| `train_loss` trung bình | 0,732 | 0,739 |
+| `eval_loss` sau 30 bước | 0,271 | 0,285 |
+
+- Batch hiệu dụng đúng 16. Tốc độ xử lý mẫu không đổi (khoảng 2,5 giây/mẫu), mỗi bước giờ chỉ còn một nửa số mẫu.
+- **GPU 1 không được dùng** (VRAM đỉnh 0): mô hình 4-bit chỉ chạy trên GPU 0, mỗi lượt 2 mẫu. VRAM 10,3 GB là của lượt
+  2 mẫu; trên máy 1 GPU (Colab) mỗi lượt 1 mẫu nên VRAM sẽ thấp hơn.
+- `eval_loss` cao hơn lần 3 một chút vì mới thấy 480 mẫu thay vì 960.
+- Ước lượng 1 epoch: 6.000 / 16 = 375 bước × 39,8 giây ≈ 4,1 giờ, cộng đánh giá val mỗi 200 bước (khoảng 3,5 phút
+  mỗi lần).

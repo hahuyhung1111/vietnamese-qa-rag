@@ -200,9 +200,12 @@ def gradient_accumulation_for(per_device_batch: int, config_accumulation: int, n
     """Giữ batch hiệu dụng cố định khi số GPU thay đổi.
 
     Config ghi batch theo 1 GPU: batch hiệu dụng = per_device_batch * config_accumulation (1 * 16 = 16).
-    Khi máy có nhiều GPU (Kaggle T4 x2), `Trainer` tự chia mỗi lượt cho các GPU (DataParallel), nên một bước
-    xử lý per_device_batch * n_gpu * accumulation mẫu. Chạy thử 30 bước trên Kaggle cho thấy batch thật đã
-    thành 32. Hàm này chia lại số bước tích lũy để batch hiệu dụng vẫn là 16 trên cả Kaggle lẫn Colab.
+    Khi máy có nhiều GPU (Kaggle T4 x2), `Trainer` tính batch mỗi lượt của bộ nạp dữ liệu là
+    per_device_batch * n_gpu (`TrainingArguments.train_batch_size`). Với mô hình 4-bit, `Trainer` lại không bọc
+    DataParallel ("quantized models do not support DP"), nên cả lượt 2 mẫu đều chạy trên GPU 0, GPU 1 bỏ trống
+    (lần chạy thử thứ hai đo `peak_vram_gb_gpu1 = 0`). Hệ quả: một bước tối ưu xử lý
+    per_device_batch * n_gpu * accumulation mẫu; lần chạy thử đầu có batch thật là 2 * 16 = 32. Hàm này chia
+    lại số bước tích lũy để batch hiệu dụng vẫn là 16 trên cả Kaggle lẫn Colab.
 
     Returns:
         (số bước tích lũy dùng thật, batch hiệu dụng).
@@ -327,7 +330,7 @@ def train_qlora(
         """Thêm VRAM đỉnh vào mỗi lần log, để W&B và log console đều thấy."""
 
         def log(self, logs: dict[str, float], *args: Any, **kwargs: Any) -> None:
-            for i in range(n_gpu):  # GPU 0 giữ mô hình chính; GPU 1 (nếu có) giữ bản sao của DataParallel
+            for i in range(n_gpu):  # GPU 1 bằng 0 nghĩa là chỉ GPU 0 làm việc (mô hình 4-bit không chạy DataParallel)
                 logs["peak_vram_gb" if i == 0 else f"peak_vram_gb_gpu{i}"] = round(
                     torch.cuda.max_memory_allocated(i) / 1024**3, 3
                 )

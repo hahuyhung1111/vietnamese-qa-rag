@@ -1,0 +1,61 @@
+# Cấu hình chuẩn hóa kho tài liệu đa miền & chia tập chống rò rỉ (US1 - T012).
+# Người sở hữu: Nguyễn Bảo Duy
+# Mọi tham số chuẩn hóa kho dữ liệu, phân đoạn và tách tập nằm tại đây (Constitution, Nguyên tắc I).
+
+experiment:
+  name: "corpus-build-multidomain"
+  seed: 42
+  output_dir: "outputs/corpus_build"
+
+wandb:
+  enabled: false
+  project: "vietnamese-qa-rag"
+  mode: "disabled"        # "online" | "offline" | "disabled"
+
+# Thư mục dữ liệu thô, dữ liệu chuẩn hóa (ngoài Git) và danh sách ID chia tập cố định (commit vào Git)
+raw_dir: "data/raw"
+processed_dir: "data/processed"
+splits_dir: "data/splits"
+
+# Tham số phân đoạn văn bản dài theo cửa sổ âm tiết (khảo sát ablation: 256 / 384 / 512)
+chunk_size: 384
+chunk_overlap: 50
+
+# Số lượng bài viết nhiễu bổ sung từ Wikipedia tiếng Việt (wikimedia/wikipedia:20231101.vi)
+# Toàn bộ tiêu đề trùng với UIT-ViQuAD 2.0 sẽ bị lọc bỏ trước khi trộn.
+wiki_distractors: 5000
+
+# Tỷ lệ tách tập thẩm định nội bộ (10% theo title bài viết đối với ViQuAD, 10% câu hỏi sạch đối với Zalo Legal)
+val_ratio: 0.10
+
+# Cấu hình nguồn dữ liệu từng miền
+sources:
+  wiki:
+    viquad_dir: "data/raw/viquad"
+    viquad_source_name: "taidng/UIT-ViQuAD2.0"
+    wikipedia_dataset: "wikimedia/wikipedia"
+    wikipedia_config: "20231101.vi"
+    wikipedia_source_name: "wikimedia/wikipedia:20231101.vi"
+  law:
+    zalo_dir: "data/raw/zalo_legal"
+    source_name: "GreenNode/zalo-ai-legal-text-retrieval-vn"
+  edu:
+    enabled: false
+    input_path: "data/raw/edu/qd3626_vnu.pdf"
+    source_name: "QĐ 3626/QĐ-ĐHQGHN"
+    title_prefix: "Quy chế đào tạo ĐHQGHN (QĐ 3626)"
+
+# Đường dẫn đầu ra chuẩn hợp đồng (contracts/data-schemas.md)
+outputs:
+  corpus_path: "data/processed/corpus.jsonl"
+  wiki_train_qa_path: "data/processed/wiki_train_qa.jsonl"
+  wiki_val_path: "data/processed/wiki_val.jsonl"
+  wiki_test_path: "data/processed/wiki_test.jsonl"
+  law_train_path: "data/processed/law_train.jsonl"
+  law_val_path: "data/processed/law_val.jsonl"
+  law_test_path: "data/processed/law_test.jsonl"
+  edu_eval_path: "data/processed/edu_eval.jsonl"
+  wiki_val_titles_path: "data/splits/wiki_val_titles.txt"
+  wiki_test_qids_path: "data/splits/wiki_test_qids.txt"
+  law_val_qids_path: "data/splits/law_val_qids.txt"
+  law_test_qids_path: "data/splits/law_test_qids.txt"

@@ -38,6 +38,14 @@ TEMP_VAL_TITLES = ROOT / "outputs" / "temp_wiki_val_titles.txt"
 TEMP_VAL_RATIO = 0.10
 
 
+def show(path: Path) -> str:
+    """Đường dẫn để in: tương đối với repo nếu nằm trong repo, ngược lại giữ nguyên (ví dụ /kaggle/working/...)."""
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", default="configs/generation_qlora.yaml")
@@ -124,14 +132,14 @@ def main() -> None:
         save_jsonl(path, records)
         all_stats[split] = stats
         print(
-            f"[{split}] {stats['total']} mẫu -> {path.relative_to(ROOT)} | theo loại {stats['by_kind']} | "
+            f"[{split}] {stats['total']} mẫu -> {show(path)} | theo loại {stats['by_kind']} | "
             f"tỉ lệ từ chối {stats['refusal_ratio']:.3f} | số đoạn {stats['num_contexts_histogram']}"
         )
 
     stats_path = ROOT / data_cfg["stats_path"]
     stats_path.parent.mkdir(parents=True, exist_ok=True)
     stats_path.write_text(json.dumps(all_stats, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Thống kê -> {stats_path.relative_to(ROOT)}")
+    print(f"Thống kê -> {show(stats_path)}")
 
 
 if __name__ == "__main__":

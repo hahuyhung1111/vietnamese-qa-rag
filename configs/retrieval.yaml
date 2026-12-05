@@ -1,0 +1,94 @@
+# Cấu hình phân hệ truy hồi 4 cấp độ (BM25, Dense zero-shot, Dense DPR, Hybrid RRF, Reranker) (US1 - T013).
+# Người sở hữu: Nguyễn Bảo Duy
+# Mọi siêu tham số truy hồi và huấn luyện Bi-encoder DPR nằm tại đây (Constitution, Nguyên tắc I).
+
+experiment:
+  name: "ret-multidomain-eval"
+  seed: 42
+  output_dir: "outputs/retrieval"
+
+wandb:
+  enabled: true
+  project: "vietnamese-qa-rag"
+  mode: "online"          # "online" | "offline" | "disabled"
+
+data:
+  corpus_path: "data/processed/corpus.jsonl"
+  eval_paths:
+    wiki: "data/processed/wiki_test.jsonl"
+    law: "data/processed/law_test.jsonl"
+    edu: "data/processed/edu_eval.jsonl"
+  train_paths:
+    wiki: "data/processed/wiki_train_qa.jsonl"
+    law: "data/processed/law_train.jsonl"
+  val_paths:
+    wiki: "data/processed/wiki_val.jsonl"
+    law: "data/processed/law_val.jsonl"
+  index_dir: "indexes"
+
+# Cấp độ 1: BM25 tự cài đặt (Okapi BM25 với Robertson-Zaragoza IDF)
+bm25:
+  k1: 1.5
+  b: 0.75
+  tokenizer: "syllable"            # "syllable" (âm tiết) | "word" (tách từ py_vncorenlp / underthesea)
+  word_segmenter: "auto"           # "auto" | "py_vncorenlp" | "underthesea"
+  vncorenlp_dir: null              # Đường dẫn thư mục VnCoreNLP (null = mặc định)
+  include_title: true              # Ghép tiêu đề vào văn bản khi lập chỉ mục
+  index_path: "indexes/bm25_syllable.pkl"
+
+# Cấp độ 2a: Dense zero-shot dùng BAAI/bge-m3 + FAISS IndexFlatIP (vector chuẩn hóa L2)
+dense:
+  mode: "zero_shot"                # "zero_shot" | "dpr"
+  model_name: "BAAI/bge-m3"
+  max_len: 512
+  batch_size: 64
+  fp16: true
+  normalize_embeddings: true
+  include_title: true
+  index_path: "indexes/dense_bge_m3.faiss"
+  ids_path: "indexes/dense_bge_m3_ids.json"
+
+# Cấp độ 2b: Bi-encoder DPR khởi tạo từ vinai/phobert-base-v2 (InfoNCE + in-batch & BM25 hard negatives)
+dpr:
+  base_model: "vinai/phobert-base-v2"
+  shared_encoder: false            # false = query encoder & passage encoder tách biệt; true = dùng chung
+  word_segment: true
+  word_segmenter: "auto"
+  max_len: 256                     # PhoBERT max_position_embeddings = 258
+  pooling: "mean"                  # "mean" | "cls"
+  temperature: 0.05                # Nhiệt độ tau trong InfoNCE Contrastive Loss
+  hard_negatives: 2                # Số đoạn BM25 hard negatives ghép cho mỗi truy vấn
+  hard_negative_pool_k: 30         # Lấy top-k ứng viên từ BM25 rồi lọc bỏ positive_ids
+  batch_size: 16
+  gradient_accumulation_steps: 4   # Hiệu dụng batch_size = 64, vừa 1 GPU T4 15 GB
+  learning_rate: 2.0e-5
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+  num_epochs: 3
+  fp16: true
+  max_grad_norm: 1.0
+  logging_steps: 20
+  checkpoint_dir: "checkpoints/dpr"
+  index_path: "indexes/dense_dpr.faiss"
+  ids_path: "indexes/dense_dpr_ids.json"
+
+# Cấp độ 3: Hybrid Reciprocal Rank Fusion (RRF) tự cài đặt
+hybrid:
+  k_rrf: 60
+  w_bm25: 0.5
+  w_dense: 0.5
+  candidate_pool_k: 50
+
+# Cấp độ 4: Cross-Encoder Reranker (BAAI/bge-reranker-v2-m3) chấm lại top-50 từ Hybrid RRF
+reranker:
+  model_name: "BAAI/bge-reranker-v2-m3"
+  candidate_pool_k: 50
+  max_len: 512
+  batch_size: 32
+  fp16: true
+
+# Cấu hình đánh giá truy hồi tách biệt theo miền
+eval:
+  ks: [1, 5, 10, 20]
+  mrr_k: 10
+  top_k_retrieve: 50

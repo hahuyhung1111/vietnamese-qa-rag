@@ -288,3 +288,23 @@ def test_gradient_accumulation_keeps_effective_batch_across_gpu_counts():
     assert gradient_accumulation_for(1, 16, n_gpu=0) == (16, 16)  # không GPU: coi như 1
     with pytest.raises(ValueError):
         gradient_accumulation_for(1, 15, n_gpu=2)
+
+
+def test_distractor_pool_only_uses_articles_of_its_own_split(config, prompt):
+    samples, corpus = _toy_data()
+    corpus["law_0"] = {**_chunk("law_0", "Luật X", "Điều 1."), "domain": "law"}
+    # Câu không có đáp án phải có ở cả hai tập, nếu không plan_counts cho 0 mẫu (20% no_answer)
+    train, val = samples[:30] + samples[40:50], samples[30:40] + samples[50:]
+    val_titles = {corpus[s["positive_ids"][0]]["title"] for s in val}
+
+    pool = qd.distractor_pool(train, corpus)
+    titles = {corpus[cid]["title"] for cid in pool}
+    assert titles == {corpus[s["positive_ids"][0]]["title"] for s in train}  # cả đoạn khác cùng bài
+    assert "wiki_a0_1" in pool and "law_0" not in pool and not titles & val_titles
+
+    records, _ = qd.build_qlora_records(train, corpus, qd.RandomDistractors(pool, seed=5), prompt,
+                                        _data_cfg(config), _counter(), seed=5)
+    assert records
+    assert all(corpus[c["id"]]["title"] not in val_titles for r in records for c in r["contexts"])
+    # Có `title` trên câu hỏi thì dùng luôn, kể cả khi đoạn gốc không có trong kho
+    assert qd.distractor_pool([{"title": "Nhiễu 3", "positive_ids": ["không-có"]}], corpus) == ["wiki_n3_0"]

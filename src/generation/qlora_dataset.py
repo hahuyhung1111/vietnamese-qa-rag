@@ -115,6 +115,22 @@ class RandomDistractors:
         return rng.sample(self.chunk_ids, min(n, len(self.chunk_ids)))
 
 
+def distractor_pool(samples: Iterable[Mapping[str, Any]], corpus: Mapping[str, Mapping[str, Any]],
+                    domain: str = "wiki") -> list[str]:
+    """Mã các đoạn được phép làm đoạn nhiễu cho một tập: chỉ đoạn thuộc các bài của chính tập đó.
+
+    Lấy nhiễu từ cả kho thì đoạn của bài val (và bài test nếu kho có) lọt vào dữ liệu train.
+    Bài của tập lấy từ `title` của câu hỏi, cộng bài của các đoạn trong `positive_ids`
+    (EvaluationSample của US1 có thể không có `title`).
+    """
+    titles: set[str] = set()
+    for s in samples:
+        if s.get("title"):
+            titles.add(s["title"])
+        titles.update(corpus[pid]["title"] for pid in s.get("positive_ids", []) if pid in corpus)
+    return sorted(cid for cid, c in corpus.items() if c.get("domain") == domain and c.get("title") in titles)
+
+
 # ---------------------------------------------------------------------------- đếm token
 def make_token_counter(tokenizer: Any, *, enable_thinking: bool = False) -> TokenCounter:
     """Đếm số token của cả cuộc hội thoại sau chat template, đúng như chuỗi sẽ đưa vào huấn luyện."""

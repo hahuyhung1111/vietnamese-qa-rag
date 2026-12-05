@@ -87,11 +87,13 @@ def load_samples(args: argparse.Namespace, seed: int) -> tuple[list[dict], list[
     return train, val, corpus, source
 
 
-def make_provider(config: dict[str, Any], corpus: dict[str, dict], seed: int) -> qd.DistractorProvider:
+def make_provider(
+    config: dict[str, Any], corpus: dict[str, dict], pool_ids: list[str], seed: int
+) -> qd.DistractorProvider:
+    """Bộ lấy đoạn nhiễu trên `pool_ids` (đoạn wiki thuộc các bài của đúng tập đang tạo, xem `qd.distractor_pool`)."""
     source = config["qlora_data"]["distractor_source"]
     if source == "random":
-        # Chỉ lấy đoạn miền wiki làm nhiễu cho câu hỏi ViQuAD.
-        return qd.RandomDistractors((cid for cid, c in corpus.items() if c.get("domain") == "wiki"), seed)
+        return qd.RandomDistractors(pool_ids, seed)
     if source == "bm25":
         try:
             from src.retrieval.bm25 import BM25Retriever  # T018 của Nguyễn Bảo Duy
@@ -101,7 +103,7 @@ def make_provider(config: dict[str, Any], corpus: dict[str, dict], seed: int) ->
                 "--override qlora_data.distractor_source=random"
             )
         # TODO(T018): sửa dòng khởi tạo theo chữ ký thật của BM25Retriever khi Duy viết xong.
-        retriever = BM25Retriever([c for c in corpus.values() if c.get("domain") == "wiki"])
+        retriever = BM25Retriever([corpus[cid] for cid in pool_ids])
         return qd.RetrieverDistractors(retriever)
     sys.exit(f"qlora_data.distractor_source không hợp lệ: {source!r} (chọn 'bm25' hoặc 'random')")
 
@@ -119,21 +121,24 @@ def main() -> None:
     prompt = PromptConfig.from_config(config)
 
     train, val, corpus, source = load_samples(args, seed)
-    provider = make_provider(config, corpus, seed)
     print(f"Nguồn: {source} | câu hỏi train {len(train)}, val {len(val)} | kho {len(corpus)} đoạn")
 
     data_cfg = config["qlora_data"]
     all_stats: dict[str, Any] = {"source": source, "distractor_source": data_cfg["distractor_source"]}
     for split, samples, out_path in (("train", train, data_cfg["train_path"]), ("val", val, data_cfg["val_path"])):
         cfg = qd.QLoRADataConfig.from_config(config, split)
+        # Đoạn nhiễu chỉ lấy từ bài của chính tập này: đoạn của bài val không lọt vào dữ liệu train.
+        pool_ids = qd.distractor_pool(samples, corpus)
+        provider = make_provider(config, corpus, pool_ids, seed)
         records, stats = qd.build_qlora_records(samples, corpus, provider, prompt, cfg, count_tokens, seed)
         path = ROOT / out_path
         path.parent.mkdir(parents=True, exist_ok=True)
         save_jsonl(path, records)
-        all_stats[split] = stats
+        all_stats[split] = {**stats, "distractor_pool_size": len(pool_ids)}
         print(
             f"[{split}] {stats['total']} mẫu -> {show(path)} | theo loại {stats['by_kind']} | "
-            f"tỉ lệ từ chối {stats['refusal_ratio']:.3f} | số đoạn {stats['num_contexts_histogram']}"
+            f"tỉ lệ từ chối {stats['refusal_ratio']:.3f} | số đoạn {stats['num_contexts_histogram']} | "
+            f"kho nhiễu {len(pool_ids)} đoạn"
         )
 
     stats_path = ROOT / data_cfg["stats_path"]

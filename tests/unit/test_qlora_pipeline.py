@@ -276,3 +276,14 @@ def test_train_script_run_name(config):
     with_mlp = {**config, "lora": {**config["lora"], "target_modules": ["q_proj", "gate_proj"]},
                 "training": {**config["training"], "max_steps": 30}}
     assert script.default_run_name(with_mlp) == "qlora-qwen3-4b-r16-mlp-test30steps"
+
+
+def test_gradient_accumulation_keeps_effective_batch_across_gpu_counts():
+    # Kaggle T4 x2 từng chạy batch 32 thay vì 16 vì Trainer tự dùng DataParallel trên cả 2 GPU.
+    from src.generation.qlora_trainer import gradient_accumulation_for
+
+    assert gradient_accumulation_for(1, 16, n_gpu=1) == (16, 16)
+    assert gradient_accumulation_for(1, 16, n_gpu=2) == (8, 16)
+    assert gradient_accumulation_for(1, 16, n_gpu=0) == (16, 16)  # không GPU: coi như 1
+    with pytest.raises(ValueError):
+        gradient_accumulation_for(1, 15, n_gpu=2)

@@ -65,3 +65,76 @@ VRAM đỉnh tăng nhanh hơn tỉ lệ thuận ở mức 4k token (gấp đôi 
 - Qwen3-4B (tắt chế độ thinking, `enable_thinking=False`): câu có đáp án trả lời đúng "24 tín chỉ", có ghi nguồn "Điều 5 [1]" đúng như prompt yêu cầu. Câu không có đáp án trả về đúng một câu "Không tìm thấy thông tin trong tài liệu." (10 token). Tốt hơn hẳn 1.5B ở hai điểm: có trích dẫn và từ chối sạch. Vẫn chỉ là 1 câu mỗi loại, chưa kết luận được về tỉ lệ; cần chạy trên tập đủ lớn (ViQuAD dev) mới có số.
 - Chất lượng tiếng Việt, chỗ nào sai hoặc bịa: câu có đáp án ("Mỗi học kỳ chính... tối đa bao nhiêu tín chỉ?") trả lời đúng "24 tín chỉ" nhưng không ghi nguồn [1] như prompt yêu cầu. Câu không có đáp án ("Học phí mỗi tín chỉ là bao nhiêu tiền?") trả lời lộn xộn: sinh ra các nhãn lạ "[Từ khóa]", "[Dịch vụ]", lặp lại nội dung Điều 5, và chỉ ở cuối mới nói "không có thông tin về học phí". Không bịa ra con số học phí, nhưng cũng không làm đúng yêu cầu trả lời một câu từ chối. Mới thử 1 câu mỗi loại nên chưa kết luận được về tỉ lệ.
 - Chọn mô hình nào cho các bước sau (QLoRA, RAG baseline) và vì sao: dự kiến **Qwen3-4B** làm mô hình chính. Cả 4B, 7B và 8B đều ghi nguồn và từ chối đúng trên hai câu thử, nên chất lượng không phân biệt được ở mức này; 4B nhẹ nhất (VRAM đỉnh 8.12 GB @4k, 2.49 GB sau load) nên còn nhiều chỗ cho gradient khi QLoRA và lặp thử nhanh hơn trong giới hạn giờ GPU Kaggle. 7B/8B dùng làm so sánh nếu còn thời gian. Đây là lựa chọn tạm, sẽ xác nhận bằng số đo trên ViQuAD dev (tỉ lệ từ chối đúng/nhầm, EM/F1) ở tuần 3 đến 4.
+
+---
+
+# Lần chạy 2 (2026-12-05): Qwen3-4B zero-shot trên tập val nội bộ ViQuAD
+
+Notebook: `notebooks/02_zero_shot_val.ipynb`, code nhánh `main` sau PR #5 (`fa50121`). GPU: Tesla T4 (Kaggle).
+W&B: `gen-qwen3-4b-zeroshot-val300-k1`, `gen-qwen3-4b-zeroshot-val300-k3`.
+
+**Thiết lập**
+
+- 300 câu lấy ngẫu nhiên (seed 42) từ tập val nội bộ: 217 có đáp án, 83 không có đáp án. Tập val là 10% số bài của
+  ViQuAD train (13 bài, danh sách **tạm** vì chưa có `data/splits/wiki_val_titles.txt` của T017). Không dùng
+  `validation` gốc vì đó là tập test.
+- Ngữ cảnh "truy hồi hoàn hảo": đoạn gốc của câu hỏi (đoạn vàng, hoặc đoạn bẫy với câu không có đáp án) + `k − 1`
+  đoạn nhiễu ngẫu nhiên từ bài khác, xáo vị trí. Đo riêng khả năng đọc của LLM, là cận trên so với khi có retriever.
+- Prompt và hậu xử lý lấy từ `configs/generation_qlora.yaml`; greedy, `max_new_tokens = 256`, tắt thinking.
+
+**Kết quả**
+
+| Chỉ số | Tính trên | k = 1 | k = 3 |
+|---|---|---|---|
+| Chứa đáp án (`answer_containment`) | 217 câu có đáp án | 0,742 | 0,733 |
+| Recall từ của đáp án ≥ 0,8 | 217 câu có đáp án | 0,876 | 0,866 |
+| F1 theo từ (trung bình) | 217 câu có đáp án | 0,345 | 0,299 |
+| Trích đúng đoạn vàng | 217 câu có đáp án | 0,995 | 0,972 |
+| Từ chối nhầm | 217 câu có đáp án | 0,005 | 0,028 |
+| Từ chối đúng | 83 câu không đáp án | 0,205 | 0,301 |
+| **Trả lời bừa** | 83 câu không đáp án | **0,795** | **0,699** |
+| Trích dẫn ngoài phạm vi | 300 câu | 0 | 0 |
+| Số token prompt (trung bình) | | 367 | 856 |
+| Giây / câu | | 4,89 | 6,03 |
+| VRAM đỉnh (GB) | | 2,79 | 3,45 |
+
+**Nhận xét**
+
+- **Câu có đáp án: tốt ngay khi chưa fine-tune.** Gần như luôn ghi `[n]` đúng đoạn vàng (97–99,5%), không bịa số
+  trích dẫn, hầu như không từ chối nhầm.
+- **"Chứa đáp án" đánh giá thấp hơn thực tế.** Đáp án chuẩn của ViQuAD thường kèm chữ thừa ("**lên đến** 15.000.000
+  người") hoặc mô hình diễn đạt khác thứ tự ("đồng hồ cát không bị ảnh hưởng bởi chuyển động của tàu"). Trong
+  52–55 câu không chứa nguyên chuỗi, 29 câu vẫn chứa ≥ 80% số từ của đáp án. Cần chấm tay để biết tỉ lệ đúng thật.
+- **F1 thấp (0,30–0,35) vì mô hình trả lời thành câu dài** (trung vị 29–33 từ), không phải vì sai: recall từ của đáp án
+  trung bình 0,91 nhưng precision thấp. 73–82/300 câu có thêm câu thừa kiểu "Thông tin này được trích dẫn từ tài liệu [n]."
+- **Điểm yếu chính là câu không có đáp án:** 70–80% vẫn bị trả lời. Trong các câu trả lời bừa đó, 45/66 (k = 1) và
+  42/58 (k = 3) chứa đúng `plausible_answers` mà ViQuAD ghi sẵn: câu hỏi được sửa một chi tiết để đánh lừa, mô hình
+  lấy luôn đáp án "nghe hợp lý" trong đoạn bẫy. Đây là lý do 30% dữ liệu QLoRA là mẫu từ chối.
+- **k = 3 từ chối nhiều hơn k = 1** trên câu không có đáp án: ghép cặp theo câu, 9 câu chỉ từ chối ở k = 3, 1 câu chỉ
+  từ chối ở k = 1 (McNemar chính xác, p ≈ 0,02). Giả thuyết chưa kiểm chứng: đoạn nhiễu khác chủ đề làm mô hình
+  thận trọng hơn. Đổi lại, từ chối nhầm trên câu có đáp án tăng từ 1 lên 6 câu.
+- **2 câu mỗi lần chạy mô hình trả lời bằng tiếng Trung** (ví dụ qid `0034-0026-0004`, có ở cả k = 1 và k = 3).
+- **Chi phí:** câu từ chối mất 1,2–1,9 giây, câu trả lời mất 5–6 giây vì dài. Không câu nào chạm giới hạn 256 token.
+  Với tốc độ này, chạy hết tập test (khoảng 4.400 câu) cho 2 hệ thống mất khoảng 12–15 giờ GPU.
+- Giới hạn: 13 bài viết, 300 câu, một lần chạy; ngữ cảnh luôn chứa đoạn gốc.
+
+# Lần chạy 3 (2026-12-05): QLoRA chạy thử 30 bước
+
+`scripts/train_qlora.py --max-steps 30`, dữ liệu từ `scripts/build_qlora_data.py --temp-val-split` với đoạn nhiễu
+ngẫu nhiên (6.000 mẫu train, 300 mẫu val, 30% mẫu từ chối). GPU: Kaggle T4 x2. Không log W&B (chạy thử).
+
+| Số đo | Giá trị |
+|---|---|
+| Tham số huấn luyện | 11.796.480 (khớp số tính tay: 327.680 mỗi lớp × 36 lớp, ≈ 0,3%) |
+| Tỉ lệ token có loss (`answer_token_ratio`) | 0,0196 |
+| VRAM đỉnh (GPU 0, chuỗi ≤ 1536 token) | 10,35 GB |
+| Thời gian | 2432 giây cho 30 bước (81 giây/bước) |
+| `train_loss` trung bình 30 bước | 0,732 |
+| `eval_loss` sau 30 bước (300 mẫu val) | 0,271 |
+
+**Phát hiện: `Trainer` đã chạy DataParallel trên cả 2 GPU**, dù mô hình được đặt lên GPU 0: 30 bước xử lý 960 mẫu
+(0,395 mẫu/giây × 2432 giây; `epoch` = 0,16 = 960/6000), tức 32 mẫu mỗi bước thay vì 16. Batch hiệu dụng vì vậy phụ
+thuộc số GPU của máy (Kaggle 2, Colab 1). Đã sửa: `gradient_accumulation_for` chia số bước tích lũy cho số GPU để
+batch hiệu dụng luôn là 16 (Kaggle T4 x2: 2 GPU × 8 bước tích lũy). Cần chạy thử lại để đo giây/bước sau khi sửa.
+
+Ước lượng: khoảng 2,5 giây/mẫu trên T4 x2, nên 1 epoch 6.000 mẫu mất khoảng 4,2 giờ.

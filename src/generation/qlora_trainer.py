@@ -196,12 +196,37 @@ def count_parameters(model: Any) -> tuple[int, int]:
     return trainable, total
 
 
+def gradient_accumulation_for(per_device_batch: int, config_accumulation: int, n_gpu: int) -> tuple[int, int]:
+    """Giữ batch hiệu dụng cố định khi số GPU thay đổi.
+
+    Config ghi batch theo 1 GPU: batch hiệu dụng = per_device_batch * config_accumulation (1 * 16 = 16).
+    Khi máy có nhiều GPU (Kaggle T4 x2), `Trainer` tự chia mỗi lượt cho các GPU (DataParallel), nên một bước
+    xử lý per_device_batch * n_gpu * accumulation mẫu. Chạy thử 30 bước trên Kaggle cho thấy batch thật đã
+    thành 32. Hàm này chia lại số bước tích lũy để batch hiệu dụng vẫn là 16 trên cả Kaggle lẫn Colab.
+
+    Returns:
+        (số bước tích lũy dùng thật, batch hiệu dụng).
+
+    >>> gradient_accumulation_for(1, 16, n_gpu=2)
+    (8, 16)
+    """
+    target = per_device_batch * config_accumulation
+    per_step = per_device_batch * max(n_gpu, 1)
+    if target % per_step:
+        raise ValueError(
+            f"Batch hiệu dụng {target} không chia hết cho {per_step} mẫu mỗi lượt ({max(n_gpu, 1)} GPU); "
+            "sửa training.gradient_accumulation_steps"
+        )
+    return target // per_step, target
+
+
 def _training_arguments(
     config: Mapping[str, Any],
     output_dir: str,
     has_eval: bool,
     report_to_wandb: bool,
     run_name: str,
+    gradient_accumulation_steps: int,
 ) -> Any:
     """Tạo `TrainingArguments` từ khối `training` của YAML."""
     from transformers import TrainingArguments
@@ -213,7 +238,7 @@ def _training_arguments(
         "max_steps": int(t.get("max_steps", -1)),  # > 0 thì dừng sau số bước này (chạy thử đo tốc độ)
         "per_device_train_batch_size": int(t["per_device_train_batch_size"]),
         "per_device_eval_batch_size": int(t["per_device_train_batch_size"]),
-        "gradient_accumulation_steps": int(t["gradient_accumulation_steps"]),
+        "gradient_accumulation_steps": gradient_accumulation_steps,
         "learning_rate": float(t["learning_rate"]),
         "logging_steps": int(t["logging_steps"]),
         "eval_strategy": "steps" if has_eval else "no",
@@ -288,17 +313,31 @@ def train_qlora(
     answer_tokens = sum(sum(1 for x in f["labels"] if x != IGNORE_INDEX) for f in train_features)
     total_tokens = sum(len(f["input_ids"]) for f in train_features)
 
+    n_gpu = torch.cuda.device_count()
+    t = config["training"]
+    grad_accum, effective_batch = gradient_accumulation_for(
+        int(t["per_device_train_batch_size"]), int(t["gradient_accumulation_steps"]), n_gpu
+    )
+    print(f"{n_gpu} GPU → gradient_accumulation_steps = {grad_accum}, batch hiệu dụng = {effective_batch}")
+    if run is not None:
+        run.config.update({"n_gpu": n_gpu, "effective_gradient_accumulation_steps": grad_accum,
+                           "effective_batch_size": effective_batch}, allow_val_change=True)
+
     class _Trainer(Trainer):
         """Thêm VRAM đỉnh vào mỗi lần log, để W&B và log console đều thấy."""
 
         def log(self, logs: dict[str, float], *args: Any, **kwargs: Any) -> None:
-            if torch.cuda.is_available():
-                logs["peak_vram_gb"] = round(torch.cuda.max_memory_allocated() / 1024**3, 3)
+            for i in range(n_gpu):  # GPU 0 giữ mô hình chính; GPU 1 (nếu có) giữ bản sao của DataParallel
+                logs["peak_vram_gb" if i == 0 else f"peak_vram_gb_gpu{i}"] = round(
+                    torch.cuda.max_memory_allocated(i) / 1024**3, 3
+                )
             super().log(logs, *args, **kwargs)
 
     trainer = _Trainer(
         model=model,
-        args=_training_arguments(config, adapter_dir, bool(val_features), run is not None, run_name),
+        args=_training_arguments(
+            config, adapter_dir, bool(val_features), run is not None, run_name, grad_accum
+        ),
         data_collator=CausalLMCollator(tokenizer.pad_token_id),
         train_dataset=train_features,
         eval_dataset=val_features,
@@ -322,6 +361,9 @@ def train_qlora(
         "train_runtime_s": float(result.metrics.get("train_runtime", 0.0)),
         "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 1024**3, 3) if torch.cuda.is_available() else None,
         "adapter_dir": adapter_dir,
+        "n_gpu": n_gpu,
+        "gradient_accumulation_steps": grad_accum,
+        "effective_batch_size": effective_batch,
     }
     if val_features:
         summary["eval_loss"] = float(trainer.evaluate()["eval_loss"])

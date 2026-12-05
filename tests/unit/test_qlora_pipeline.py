@@ -279,7 +279,8 @@ def test_train_script_run_name(config):
 
 
 def test_gradient_accumulation_keeps_effective_batch_across_gpu_counts():
-    # Kaggle T4 x2 từng chạy batch 32 thay vì 16 vì Trainer tự dùng DataParallel trên cả 2 GPU.
+    # Kaggle T4 x2 từng chạy batch 32 thay vì 16: Trainer nhân batch mỗi lượt với số GPU (dù mô hình 4-bit
+    # chỉ chạy trên GPU 0).
     from src.generation.qlora_trainer import gradient_accumulation_for
 
     assert gradient_accumulation_for(1, 16, n_gpu=1) == (16, 16)

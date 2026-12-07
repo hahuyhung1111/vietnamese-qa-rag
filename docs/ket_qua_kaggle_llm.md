@@ -163,3 +163,89 @@ Cùng dữ liệu và lệnh như lần chạy 3, code `main` sau PR #7 (`0212d8
 - `eval_loss` cao hơn lần 3 một chút vì mới thấy 480 mẫu thay vì 960.
 - Ước lượng 1 epoch: 6.000 / 16 = 375 bước × 39,8 giây ≈ 4,1 giờ, cộng đánh giá val mỗi 200 bước (khoảng 3,5 phút
   mỗi lần).
+
+# Lần chạy 5 (2026-12-05): QLoRA đầy đủ, 1 epoch
+
+`notebooks/03_train_qlora.ipynb` với `RUN_MODE = "full"`, chạy nền (Save & Run All), code `main` `bb7aa37`
+(sau PR #11 và #12). Kaggle T4 x2. W&B: run `qlora-qwen3-4b-r16-attn`.
+
+**Dữ liệu** (`scripts/build_qlora_data.py --temp-val-split`, đoạn nhiễu ngẫu nhiên):
+
+- Train 6.000 mẫu: 4.200 có đáp án, 1.200 câu không có đáp án, 600 mẫu bỏ đoạn vàng (từ chối 30%). Val 300 mẫu
+  (210 / 60 / 30).
+- Số đoạn mỗi mẫu 1–5: train {1: 1.207, 2: 1.216, 3: 1.216, 4: 1.365, 5: 996}.
+- Đoạn nhiễu của mỗi tập chỉ lấy từ bài của chính tập đó: kho nhiễu train 3.641 đoạn (125 bài), val 460 đoạn
+  (13 bài). Kiểm tra trên tệp dữ liệu tải về: 0/6.000 mẫu train có đoạn của bài val, 0/300 mẫu val có đoạn của bài
+  train, 0 câu hỏi chung.
+
+**Cấu hình:** LoRA r = 16, alpha = 32, dropout 0,05 trên `q/k/v/o_proj`; Qwen3-4B 4-bit NF4; `paged_adamw_8bit`,
+learning rate 2e-4, warmup 3% (12 bước) rồi giảm tuyến tính về 0; batch hiệu dụng 16 (1 × 2 GPU × 8 bước tích lũy);
+chuỗi ≤ 1.536 token; loss chỉ tính trên token câu trả lời.
+
+| Số đo | Giá trị |
+|---|---|
+| Số bước / epoch | 375 / 1,0 |
+| Tham số huấn luyện | 11.796.480 |
+| Tỉ lệ token có loss (`answer_token_ratio`) | 0,0197 |
+| Thời gian | 14.789 giây (4,1 giờ); 38,2 giây/bước không tính 2 lần đánh giá val (242 giây mỗi lần) |
+| VRAM đỉnh GPU 0 / GPU 1 | 10,38 GB / 0 |
+| `train_loss` trung bình cả epoch | 0,319 |
+| `eval_loss` ở bước 200 | 0,2147 |
+| `eval_loss` cuối (bước 375) | **0,1906** |
+
+**Loss train theo giai đoạn** (log mỗi 10 bước):
+
+| Bước | 10 | 20 | 20–100 | 110–200 | 210–370 |
+|---|---|---|---|---|---|
+| Loss (trung bình) | 2,785 | 0,472 | 0,307 | 0,248 | 0,225 |
+
+**Nhận xét**
+
+- **Mô hình học định dạng đầu ra rất nhanh:** loss giảm từ 2,79 (bước 10) xuống 0,47 (bước 20), tức sau khoảng 300
+  mẫu. Câu trả lời mục tiêu ngắn và cố định dạng (`<đáp án> [i].` hoặc câu từ chối chuẩn), nên phần lớn loss ban đầu là
+  do định dạng, không phải nội dung. `train_loss` trung bình 0,319 bị kéo lên bởi 10 bước đầu; từ bước 20 trở đi loss
+  dao động 0,18–0,33.
+- **Không có dấu hiệu overfit:** `eval_loss` tiếp tục giảm từ 0,215 (bước 200) xuống 0,191 (bước 375) và thấp hơn loss
+  train cùng giai đoạn. Val gồm 13 bài không xuất hiện trong train (cả đoạn vàng lẫn đoạn nhiễu), nên đây là khả năng
+  khái quát sang bài mới. Adapter cuối trùng với `checkpoint-375`.
+- `eval_loss` 0,19 tính trên token câu trả lời, tương ứng perplexity khoảng 1,21 trên phần mô hình phải sinh.
+- Tốc độ và VRAM khớp lần chạy thử 4 (39,8 giây/bước, 10,30 GB). Cả lần chạy vừa trong một phiên Kaggle.
+- Bước tiếp theo: chạy `notebooks/02_zero_shot_val.ipynb` với `MODE = "qlora"` trên cùng 300 câu và ngữ cảnh với
+  zero-shot (lần chạy 2) để so sánh từng câu.
+
+# Lần chạy 6 (2026-12-07): QLoRA trên val nội bộ, so với zero-shot
+
+`notebooks/02_zero_shot_val.ipynb` với `MODE = "qlora"`: Qwen3-4B 4-bit + adapter của lần chạy 5, cùng 300 câu và
+**cùng ngữ cảnh từng câu** với zero-shot (lần chạy 2; notebook kiểm tra trùng `qid` và `context_ids` trước khi so).
+Chấm bằng `src/evaluation/hallucination_metrics.py`. Kaggle T4. W&B: `gen-qwen3-4b-qlora-val300-k1`, `-k3`.
+
+| Chỉ số | Tính trên | Zero-shot k=1 | **QLoRA k=1** | p | Zero-shot k=3 | **QLoRA k=3** | p |
+|---|---|---|---|---|---|---|---|
+| **Trả lời bừa** | 83 câu không đáp án | 0,795 | **0,205** | 3,6e-15 | 0,699 | **0,253** | 1,5e-11 |
+| Từ chối đúng | 83 câu không đáp án | 0,205 | 0,795 | 3,6e-15 | 0,301 | 0,747 | 1,5e-11 |
+| Chứa đáp án | 217 câu có đáp án | 0,747 | 0,751 | 1,0 | 0,742 | 0,737 | 1,0 |
+| Từ chối nhầm | 217 câu có đáp án | 0,005 | 0,097 | 1,9e-6 | 0,028 | 0,092 | 0,0066 |
+| Trích đúng đoạn vàng | 217 câu có đáp án | 0,995 | 0,903 | 1,9e-6 | 0,972 | 0,908 | 0,0066 |
+| F1 theo từ | 217 câu có đáp án | 0,345 | **0,782** | | 0,298 | **0,779** | |
+| Số từ mỗi câu trả lời | câu được trả lời | 32,9 | 9,0 | | 39,8 | 9,1 | |
+| Trích dẫn ngoài phạm vi | 300 câu | 0 | 0 | | 0 | 0 | |
+| Giây / câu | 300 câu | 4,89 | 2,13 | | 6,03 | 2,63 | |
+| VRAM đỉnh (GB) | | 2,79 | 2,83 | | 3,45 | 3,49 | |
+
+p: kiểm định McNemar chính xác hai phía trên các câu mà hai hệ thống cho kết quả khác nhau.
+
+**Nhận xét**
+
+- **Trả lời bừa giảm từ 79,5% xuống 20,5% (k=1) và từ 69,9% xuống 25,3% (k=3)**, có ý nghĩa thống kê rất rõ. Trên
+  câu không có đáp án, mọi câu zero-shot đã từ chối thì QLoRA cũng từ chối (0 câu đổi chiều ngược lại ở cả k=1 và k=3).
+- **Đổi lại, từ chối nhầm tăng từ 0,5% lên 9,7% (k=1) và từ 2,8% lên 9,2% (k=3)**: 21 và 20 câu có đáp án bị từ
+  chối. Trích đúng đoạn vàng giảm đúng bằng số câu này, vì câu từ chối không trích dẫn. Một số câu bị từ chối nhầm có
+  đáp án dài hoặc câu hỏi viết lỗi ("Sự đa dạng về trung tâm ngoại ngữ … như thế nào?", "Quốc gia nào? chấp nhận …").
+- **Chứa đáp án giữ nguyên** (p = 1,0) dù có thêm câu bị từ chối: trên các câu được trả lời, tỉ lệ chứa đáp án tăng
+  từ 0,750 lên 0,832 (k=1) và từ 0,763 lên 0,812 (k=3). EM trên câu có đáp án đạt 0,562 / 0,548 (zero-shot gần 0).
+- **Câu trả lời ngắn và đúng định dạng:** 100% đầu ra là `<đáp án> [i].` hoặc đúng câu từ chối chuẩn; trung bình 9 từ
+  so với 33–40 từ. F1 vì vậy tăng từ 0,30–0,35 lên 0,78. Không còn câu trả lời bằng tiếng Trung (zero-shot có 2 câu
+  mỗi lần chạy).
+- **Nhanh gấp 2,3 lần** (2,1–2,6 giây/câu) vì câu trả lời ngắn; adapter chỉ thêm khoảng 0,04 GB VRAM.
+- Nhiều câu "không chứa đáp án" khi được trả lời là lệch ranh giới đáp án: mô hình bỏ chữ thừa của đáp án chuẩn
+  ("15.000.000 người" so với "lên đến 15.000.000 người") hoặc cắt ngắn một liệt kê.

@@ -95,14 +95,23 @@ class RAGGenerator:
 
     def answer(self, question: str, contexts: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """Hợp đồng chung với Extractive Reader: trả về `{"answer": str, "cited_ids": list[str]}`."""
+        return self.answer_with_raw(question, contexts)[0]
+
+    def answer_with_raw(
+        self, question: str, contexts: Sequence[Mapping[str, Any]]
+    ) -> tuple[dict[str, Any], str]:
+        """Như `answer`, kèm văn bản thô của mô hình (chuỗi rỗng khi không gọi mô hình).
+
+        `scripts/eval_rag.py` dùng văn bản thô để đếm số `[n]` vượt số đoạn trước bước lọc.
+        """
         contexts = list(contexts)
         if not isinstance(question, str) or not question.strip():
             return validate_grounded_answer(
                 {"answer": self.empty_question_message, "cited_ids": []}, contexts, is_abstained=True
-            )
+            ), ""
         if not contexts:
             return validate_grounded_answer(
                 {"answer": self.prompt.refusal_text, "cited_ids": []}, contexts, is_abstained=True
-            )
+            ), ""
         raw = self.generate_raw(question, contexts)
-        return postprocess_answer(raw, contexts, self.prompt.refusal_patterns, self.prompt.refusal_text)
+        return postprocess_answer(raw, contexts, self.prompt.refusal_patterns, self.prompt.refusal_text), raw

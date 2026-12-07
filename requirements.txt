@@ -10,14 +10,14 @@ bitsandbytes==0.50.2
 sentence-transformers==5.7.0
 sentencepiece==0.2.2
 protobuf==7.36.2
-faiss-cpu>=1.8
+faiss-cpu==1.16.1
 
 # Tiếng Việt
-underthesea>=6.8
-py_vncorenlp>=0.1.4   # tách từ cho PhoBERT (cần Java)
+underthesea==9.5.0
+py_vncorenlp==0.1.4   # tách từ cho PhoBERT (cần Java)
 
 # Xử lý tài liệu
-pymupdf>=1.24
+pymupdf==2.2
 beautifulsoup4==4.13.5
 
 # Thí nghiệm, kiểm thử và demo

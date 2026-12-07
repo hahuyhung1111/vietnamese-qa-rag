@@ -30,7 +30,7 @@
 - [x] T001 Cập nhật danh sách thư viện cho Python 3.11+ (bổ sung `pytest>=8.0`, `sentencepiece>=0.2`, `protobuf>=4.25` phục vụ kiểm thử, `XLM-RoBERTa` và `mDeBERTa-v3` NLI) trong `requirements.txt`
 - [x] T002 [P] Cấu hình `pytest` (`pythonpath = ["."]`, `testpaths = ["tests"]`) trong `pyproject.toml` và khởi tạo gói kiểm thử tại `tests/__init__.py`
 - [x] T003 [P] Rà soát và củng cố quy tắc loại trừ dữ liệu (`data/raw/*`, `data/processed/*`), chỉ mục (`indexes/`), trọng số (`checkpoints/`, `outputs/`) đồng thời cho phép theo dõi `tests/fixtures/*.jsonl` và `data/splits/*.txt` (kèm `data/splits/.gitkeep`) trong `.gitignore`
-- [ ] T055 [Cả nhóm] Ghim phiên bản chính xác (`==`) cho mọi thư viện trong `requirements.txt`, lấy từ `pip freeze` của môi trường Kaggle T4 đã chạy được pipeline (đã biết `wandb==0.31.0`); ghi chú riêng gói chỉ dùng trên Windows nếu có (Nguyên tắc I, bổ sung sau `/speckit-analyze`)
+- [X] T055 [Cả nhóm] Ghim phiên bản chính xác (`==`) cho mọi thư viện trong `requirements.txt`, lấy từ `pip freeze` của môi trường Kaggle T4 đã chạy được pipeline (đã biết `wandb==0.31.0`); ghi chú riêng gói chỉ dùng trên Windows nếu có (Nguyên tắc I, bổ sung sau `/speckit-analyze`)
 - [X] T057 [P] [Cả nhóm] Tạo `docs/attribution.md` (gồm bảng mô hình pretrained, dataset, thư viện chính kèm trích dẫn/license và bảng "Nhóm tự cài" vs "Dùng thư viện/mã có sẵn") và khởi tạo nhật ký `docs/ai-usage.md`; mỗi thành viên cập nhật thêm dòng khi đưa vào mô hình/thư viện mới hoặc dùng AI ở phase của mình (Nguyên tắc IV & V, bổ sung sau `/speckit-analyze`)
 
 ---

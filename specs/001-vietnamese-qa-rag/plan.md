@@ -9,13 +9,13 @@
 Xây dựng hoàn chỉnh hệ thống Hỏi đáp Tiếng Việt đa miền kết hợp **Extractive QA** và **Retrieval-Augmented Generation (RAG)** trên tối thiểu hai miền bắt buộc (Bách khoa từ UIT-ViQuAD 2.0 + Wikipedia nhiễu, Pháp luật từ Zalo AI Legal >61k điều luật) và hỗ trợ mở rộng miền Giáo dục (quy chế đào tạo ĐHQGHN), tổ chức song song theo 3 nhánh độc lập không xung đột Git giữa 3 thành viên:
 1. **Phân hệ Kho tài liệu & Truy hồi (`src/retrieval/` + `src/evaluation/retrieval_metrics.py`)**: Chuẩn hóa `corpus.jsonl` và `<domain>_eval.jsonl` chống rò rỉ dữ liệu; triển khai 4 cấp độ truy hồi qua cùng giao diện `Retriever.retrieve(query, k)` gồm BM25 tự cài đặt (so sánh tách âm tiết và tách từ `underthesea`/`py_vncorenlp`), Dense zero-shot `BAAI/bge-m3` + `FAISS`, Bi-encoder DPR khởi tạo từ `vinai/phobert-base-v2` tự huấn luyện bằng InfoNCE contrastive loss (in-batch negatives + BM25 hard negatives), Hybrid RRF tự cài đặt và Cross-encoder Reranker `BAAI/bge-reranker-v2-m3`; đánh giá bằng `Recall@1/5/10/20` và `MRR@10` tự cài đặt tách biệt theo miền.
 2. **Phân hệ Extractive QA & Reader Baseline (`src/qa/` + `src/evaluation/qa_metrics.py`)**: Chia tách UIT-ViQuAD 2.0 không rò rỉ bài viết (`validation` gốc làm Test cuối, 10% `train` theo `title` làm Val nội bộ); đối chiếu `FacebookAI/xlm-roberta-base` (không tách từ) và `vinai/phobert-base-v2` (tách từ + tự cài thuật toán căn chỉnh offset span), tự cài cửa sổ trượt (`max_len`/`stride`) và hậu xử lý start/end logits kèm ngưỡng `no-answer` kiểu SQuAD 2.0; tự cài `EM`/`F1` và cung cấp `answer(question, contexts)` làm Extractive RAG baseline.
-3. **Phân hệ Sinh RAG, Kiểm định Ảo giác & Chatbot Demo (`src/generation/` + `src/demo/` + `src/evaluation/hallucination_metrics.py`)**: Sử dụng `Qwen/Qwen3-4B` (`enable_thinking=False`, lượng tử hóa 4-bit NF4 `bitsandbytes`, hỗ trợ đối chiếu `Qwen/Qwen2.5-7B-Instruct`), kiến tạo dữ liệu QLoRA từ tập huấn luyện sạch (30% mẫu từ chối, $k \in [1, 5]$, giới hạn `max_seq_len = 1536` token) và tinh chỉnh `PEFT` (gradient checkpointing) trong giới hạn 1 GPU Tesla T4 15 GB; hậu xử lý lọc `cited_ids` hợp lệ và nhận diện từ chối theo cụm ngữ nghĩa; đánh giá `EM`/`F1`, `Answer Containment`, `Citation Precision/Recall`, ảo giác (`NLI`/`LLM-as-judge` + xuất 100 mẫu ghép cặp có 30 mẫu chấm kép) và phục vụ qua web UI `Gradio`.
+3. **Phân hệ Sinh RAG, Kiểm định Ảo giác & Chatbot Demo (`src/generation/` + `src/demo/` + `src/evaluation/hallucination_metrics.py`)**: Sử dụng `Qwen/Qwen3-4B` (`enable_thinking=False`, lượng tử hóa 4-bit NF4 `bitsandbytes`, hỗ trợ đối chiếu `Qwen/Qwen2.5-7B-Instruct`), kiến tạo dữ liệu QLoRA từ tập huấn luyện sạch (30% mẫu từ chối, $k \in [1, 5]$, giới hạn `max_seq_len = 1536` token) và tinh chỉnh `PEFT` (gradient checkpointing) trong giới hạn 1 GPU Tesla T4 15 GB; hậu xử lý lọc `cited_ids` hợp lệ và nhận diện từ chối theo cụm ngữ nghĩa; đánh giá `EM`/`F1`, `Answer Containment`, `Citation Precision/Recall`, ảo giác (`NLI`/`LLM-as-judge` + xuất 100 mẫu ghép cặp có 30 mẫu chấm kép) và phục vụ qua web UI `Chainlit` (bản `Gradio` dự phòng).
 
 ## Technical Context
 
 **Language/Version**: Python 3.11+
 
-**Primary Dependencies**: `torch>=2.2`, `transformers>=4.44`, `datasets>=2.20`, `accelerate>=0.33`, `peft>=0.12`, `bitsandbytes>=0.43`, `sentence-transformers>=3.0`, `sentencepiece>=0.2`, `protobuf>=4.25`, `faiss-cpu>=1.8`, `underthesea>=6.8`, `py_vncorenlp>=0.1.4`, `pymupdf>=1.24`, `beautifulsoup4>=4.12`, `pytest>=8.0`, `wandb>=0.17`, `gradio>=4.40`, `numpy`, `pandas`, `scikit-learn`, `tqdm`, `pyyaml` (sẽ ghim cứng `==` từ `pip freeze` Kaggle T4 tại `T055` theo Nguyên tắc I).
+**Primary Dependencies**: `torch>=2.2`, `transformers>=4.44`, `datasets>=2.20`, `accelerate>=0.33`, `peft>=0.12`, `bitsandbytes>=0.43`, `sentence-transformers>=3.0`, `sentencepiece>=0.2`, `protobuf>=4.25`, `faiss-cpu>=1.8`, `underthesea>=6.8`, `py_vncorenlp>=0.1.4`, `pymupdf>=1.24`, `beautifulsoup4>=4.12`, `pytest>=8.0`, `wandb>=0.17`, `gradio>=4.40` (giao diện dự phòng), `chainlit` (giao diện demo, T060), `numpy`, `pandas`, `scikit-learn`, `tqdm`, `pyyaml` (sẽ ghim cứng `==` từ `pip freeze` Kaggle T4 tại `T055` theo Nguyên tắc I).
 
 **Storage**: Tệp JSONL chuẩn hóa trong `data/processed/` (`corpus.jsonl`, `*_val.jsonl`, `*_test.jsonl`, `qlora_train.jsonl`), chỉ mục `FAISS` (`*.faiss`) trong `indexes/`, checkpoint/LoRA adapter trong `checkpoints/`, bảng kết quả & mẫu chấm tay trong `outputs/` (toàn bộ loại trừ khỏi Git qua `.gitignore`). Các tệp danh sách ID chia tập cố định trong `data/splits/*.txt`, dữ liệu giả lập kiểm thử tại `tests/fixtures/` và tài liệu nguồn/AI tại `docs/{attribution,ai-usage}.md` được commit vào Git.
 
@@ -23,7 +23,7 @@ Xây dựng hoàn chỉnh hệ thống Hỏi đáp Tiếng Việt đa miền k�
 
 **Target Platform**: Linux (Kaggle 1x Tesla T4 15 GB VRAM cho huấn luyện/đánh giá) và Windows 11 (phát triển, kiểm thử đơn vị và chạy Demo cục bộ).
 
-**Project Type**: Modular ML Pipeline & Interactive Gradio Web Demo (tổ chức chặt chẽ dưới 5 phân hệ `src/{retrieval,qa,generation,evaluation,demo}` cùng helper phẳng `src/runtime.py`).
+**Project Type**: Modular ML Pipeline & Interactive Chainlit Web Demo (bản Gradio dự phòng) (tổ chức chặt chẽ dưới 5 phân hệ `src/{retrieval,qa,generation,evaluation,demo}` cùng helper phẳng `src/runtime.py`).
 
 **Performance Goals**: Phản hồi Chatbot Demo trung bình dưới 15 giây/câu hỏi với `Qwen3-4B` 4-bit NF4 (`enable_thinking=False`, dựa trên đo đạc smoke test đạt ~10.6 token/s @1k token trên T4); `Hybrid RRF` / `Reranker` cải thiện `Recall@10` và `MRR@10` so với `BM25` đơn lẻ trên cả hai miền `wiki` và `law`; `QLoRA` giảm tỷ lệ trả lời bừa trên câu `is_impossible=True` so với zero-shot.
 
@@ -104,7 +104,10 @@ src/
 │   └── hallucination_metrics.py    # [TV3] Citation P/R, abstention, NLI Faithfulness & xuất 100 mẫu
 └── demo/                           # [TV3: Hà Huy Hưng]
     ├── __init__.py
-    └── app.py                      # Giao diện web Gradio hiển thị đáp án & nguồn trích dẫn
+    ├── app.py                      # DemoBackend (truy hồi + trả lời, không phụ thuộc giao diện) & bản Gradio dự phòng
+    ├── chainlit_view.py            # Định dạng tin nhắn, bước, thẻ nguồn cho Chainlit (T060)
+    ├── chainlit_app.py             # Giao diện Chainlit: bước truy hồi/sinh, bấm [n] mở nguồn ở khung bên (T060)
+    └── chainlit_ui/                # .chainlit/config.toml, bản dịch tiếng Việt, chainlit.md
 
 configs/
 ├── corpus.yaml                     # Cấu hình chuẩn hóa dữ liệu & chunking (TV2)
@@ -112,7 +115,7 @@ configs/
 ├── qa_xlmr.yaml                    # Cấu hình XLM-RoBERTa-base QA baseline (TV1)
 ├── qa_phobert.yaml                 # Cấu hình PhoBERT-base-v2 QA chính (TV1)
 ├── generation_qlora.yaml           # Cấu hình Qwen3-4B QLoRA & đánh giá ảo giác (TV3)
-└── demo.yaml                       # Cấu hình Gradio Chatbot Demo (TV3)
+└── demo.yaml                       # Cấu hình Chatbot Demo (TV3)
 
 scripts/
 ├── download_data.py                # (Đã có) Tải UIT-ViQuAD 2.0 & Zalo Legal vào data/raw/
@@ -124,7 +127,7 @@ scripts/
 ├── build_qlora_data.py             # [TV3] Sinh tập dữ liệu huấn luyện QLoRA
 ├── train_qlora.py                  # [TV3] Huấn luyện QLoRA 4-bit trên 1 GPU T4
 ├── eval_rag.py                     # [TV3] Đánh giá RAG, ảo giác & xuất 100 mẫu chấm tay
-├── run_demo.py                     # [TV3] Khởi chạy Gradio Chatbot Demo
+├── run_demo.py                     # [TV3] Khởi chạy Chatbot Demo (Chainlit; --ui gradio dự phòng)
 └── reproduce_all.py                # [Phase 6] Tái tạo toàn bộ bảng kết quả báo cáo cuối
 
 pyproject.toml                      # Cấu hình pytest dùng chung (Phase 1)

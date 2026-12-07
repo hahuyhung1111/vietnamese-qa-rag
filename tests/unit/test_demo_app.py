@@ -88,6 +88,101 @@ def test_extractive_mode_uses_extractive_reader():
     assert backend.reader_factory.calls == [("extractive",)]
 
 
+# ---------------------------------------------------------------- hai bước: truy hồi rồi trả lời (T060)
+class CountingReader(MockGenerativeReader):
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def answer(self, question, contexts):
+        self.calls += 1
+        return super().answer(question, contexts)
+
+
+def test_begin_retrieves_contexts_before_reader_answers():
+    # Giao diện hiện bước "Truy hồi" xong rồi mới chạy bước "Sinh câu trả lời".
+    reader = CountingReader()
+    backend = _backend(reader_factory=Recorder(lambda mode: reader))
+    turn = backend.begin(QUESTION, "all", "bm25", "generative", 3)
+    assert not turn.done
+    assert turn.result["contexts"] and turn.result["answer"] == "" and reader.calls == 0
+    result = backend.finish(turn)
+    assert reader.calls == 1 and result["cited_ids"] and result["status"] == "answer"
+
+
+def test_begin_then_finish_equals_ask():
+    expected = _backend(clock=_clock(1.0, 3.5)).ask(QUESTION, "all", "bm25", "generative", 3)
+    backend = _backend(clock=_clock(1.0, 3.5))
+    assert backend.finish(backend.begin(QUESTION, "all", "bm25", "generative", 3)) == expected
+    assert expected["latency_sec"] == pytest.approx(2.5)
+
+
+def test_begin_empty_question_or_load_error_is_final():
+    backend = _backend()
+    turn = backend.begin("   ")
+    assert turn.done and backend.finish(turn)["status"] == "empty"
+    backend = _backend(retriever_factory=_failing)
+    turn = backend.begin(QUESTION, "all", "bm25", "generative", 3)
+    assert turn.done and backend.finish(turn)["status"] == "error"
+
+
+# ---------------------------------------------------------------- câu giao tiếp (chào, cảm ơn, hỏi chatbot là ai)
+SMALL_TALK = [
+    {"patterns": ["hi", "hello", "chào", "xin chào"], "reply": "Chào bạn! Hãy đặt một câu hỏi."},
+    {"patterns": ["cảm ơn", "thanks"], "reply": "Không có gì!"},
+    {"patterns": ["bạn là ai", "bạn làm được gì"], "reply": "Mình là chatbot hỏi đáp dựa trên tài liệu."},
+]
+PARTICLES = ["bạn", "nhé", "nha", "ạ", "nhiều", "bot"]
+
+
+def _talk_backend(**kw):
+    return _backend(small_talk=SMALL_TALK, small_talk_particles=PARTICLES, **kw)
+
+
+@pytest.mark.parametrize(("message", "reply"), [
+    ("hi", "Chào bạn! Hãy đặt một câu hỏi."),
+    ("  Hi!!  ", "Chào bạn! Hãy đặt một câu hỏi."),
+    ("Xin chào bạn nhé", "Chào bạn! Hãy đặt một câu hỏi."),
+    ("Cảm ơn nhiều ạ", "Không có gì!"),
+    ("Bạn là ai?", "Mình là chatbot hỏi đáp dựa trên tài liệu."),
+])
+def test_small_talk_replies_without_retrieval(message, reply):
+    backend = _talk_backend()
+    result = backend.ask(message, "all", "bm25", "generative", 3)
+    assert result["status"] == "smalltalk" and result["answer"] == reply
+    assert result["contexts"] == [] and result["cited_ids"] == [] and result["error"] is None
+    assert backend.retriever_factory.calls == [] and backend.reader_factory.calls == []
+    assert backend.small_talk_reply(message) == reply
+
+
+@pytest.mark.parametrize("message", [
+    "Xin chào, Sông Hồng bắt nguồn từ đâu?",      # có câu hỏi kiến thức: vẫn đi luồng RAG
+    "Chào mừng năm mới là ngày nào?",
+    "Cảm ơn tiếng Anh là gì?",
+    QUESTION,
+])
+def test_questions_containing_greeting_words_still_use_rag(message):
+    backend = _talk_backend()
+    assert backend.small_talk_reply(message) is None
+    assert backend.ask(message, "all", "bm25", "generative", 3)["status"] != "smalltalk"
+
+
+def test_small_talk_off_without_config():
+    assert _backend().small_talk_reply("hi") is None
+
+
+def test_chat_reply_for_small_talk_is_just_the_reply():
+    result = _talk_backend().ask("hi")
+    assert app.format_chat_reply(result) == "Chào bạn! Hãy đặt một câu hỏi."
+
+
+def test_backend_from_config_reads_small_talk(tmp_path):
+    cfg = load_config(CONFIG, [f"corpus_path={tmp_path / 'khong_co.jsonl'}", "use_mock_fallback=true"])
+    backend = app.create_backend_from_config(cfg)
+    assert backend.small_talk_reply("xin chào") and backend.small_talk_reply("cảm ơn bạn")
+    assert backend.small_talk_reply("Sông Hồng bắt nguồn từ đâu?") is None
+
+
 # ---------------------------------------------------------------- lọc miền, top_k
 def test_domain_filter_builds_retriever_on_that_domain_only():
     backend = _backend()
@@ -371,3 +466,42 @@ def test_build_ui_has_mock_banner_element():
     gr = pytest.importorskip("gradio")
     ui = app.build_ui(_backend(), load_config(CONFIG, ["use_mock_fallback=true"]))
     assert any(getattr(b, "elem_id", None) == "mock-banner" for b in ui.blocks.values())
+
+
+# ---------------------------------------------------------------- bố cục, tiêu đề, màu sắc (T059)
+def test_header_html_has_title_subtitle_and_feature_badges():
+    header = app.format_header_html()
+    assert 'id="app-header"' not in header        # elem_id do gr.HTML gắn, hàm chỉ trả nội dung
+    assert "Chatbot hỏi đáp tiếng Việt" in header
+    for badge in ("Trích dẫn nguồn [n]", "Từ chối khi thiếu căn cứ", "Wiki · Luật · Giáo dục"):
+        assert badge in header
+    assert header.count('class="badge"') == len(app.HEADER_BADGES)
+
+
+def test_sources_html_starts_with_summary_counts():
+    html = app.format_sources_html(_result())
+    assert "2 đoạn truy hồi · 1 được trích dẫn" in html
+    assert html.index("2 đoạn truy hồi") < html.index("[1]")
+
+
+def test_sources_placeholder_before_first_question():
+    assert "Chưa có câu hỏi" in app.SOURCES_PLACEHOLDER
+    assert "#ffffff" not in app.SOURCES_PLACEHOLDER.lower()
+
+
+def test_ui_css_centers_page_and_styles_header_without_hardcoded_white_cards():
+    css = app.UI_CSS
+    for selector in ("max-width", "#app-header", "#sources-card", "#app-footer", ".badge"):
+        assert selector in css
+    assert "#ffffff" not in css.lower() and "background: white" not in css
+
+
+def test_build_ui_has_header_sources_card_footer_and_responsive_columns():
+    gr = pytest.importorskip("gradio")
+    ui = app.build_ui(_backend(), load_config(CONFIG, ["use_mock_fallback=true"]))
+    blocks = list(ui.blocks.values())
+    ids = {getattr(b, "elem_id", None) for b in blocks}
+    assert {"app-header", "sources-card", "app-footer", "sources-panel", "chat-input"} <= ids
+    columns = [b for b in blocks if isinstance(b, gr.Column)]
+    # độ rộng tối thiểu để màn hình hẹp tự xếp khung nguồn xuống dưới khung chat
+    assert len(columns) >= 2 and all((c.min_width or 0) >= 320 for c in columns)

@@ -1,0 +1,260 @@
+{
+  "common": {
+    "actions": {
+      "cancel": "Hủy",
+      "confirm": "Xác nhận",
+      "continue": "Tiếp tục",
+      "goBack": "Quay lại",
+      "reset": "Đặt lại",
+      "submit": "Gửi"
+    },
+    "status": {
+      "loading": "Đang tải...",
+      "error": {
+        "default": "Đã xảy ra lỗi",
+        "serverConnection": "Không kết nối được máy chủ"
+      }
+    }
+  },
+  "auth": {
+    "login": {
+      "title": "Login to access the app",
+      "form": {
+        "email": {
+          "label": "Email address",
+          "required": "email is a required field",
+          "placeholder": "me@example.com"
+        },
+        "password": {
+          "label": "Password",
+          "required": "password is a required field"
+        },
+        "actions": {
+          "signin": "Sign In"
+        },
+        "alternativeText": {
+          "or": "OR"
+        }
+      },
+      "errors": {
+        "default": "Unable to sign in",
+        "signin": "Try signing in with a different account",
+        "oauthSignin": "Sign in failed. Please try again, or use a different sign-in method.",
+        "redirectUriMismatch": "The redirect URI is not matching the oauth app configuration",
+        "oauthCallback": "Try signing in with a different account",
+        "oauthCreateAccount": "Try signing in with a different account",
+        "emailCreateAccount": "Try signing in with a different account",
+        "callback": "Try signing in with a different account",
+        "oauthAccountNotLinked": "To confirm your identity, sign in with the same account you used originally",
+        "emailSignin": "The e-mail could not be sent",
+        "emailVerify": "Please verify your email, a new email has been sent",
+        "credentialsSignin": "Sign in failed. Check the details you provided are correct",
+        "sessionRequired": "Please sign in to access this page"
+      }
+    },
+    "provider": {
+      "continue": "Continue with {{provider}}"
+    }
+  },
+  "chat": {
+    "input": {
+      "placeholder": "Nhập câu hỏi tiếng Việt...",
+      "actions": {
+        "send": "Gửi câu hỏi",
+        "stop": "Dừng",
+        "attachFiles": "Đính kèm tệp"
+      }
+    },
+    "favorites": {
+      "use": "Use a favorite message",
+      "headline": "Favorite Messages",
+      "remove": "Remove favorite",
+      "empty": {
+        "title": "No Saved Prompts Yet",
+        "description": "Start by sending a prompt and star it or star a prompt from previous chats"
+      }
+    },
+    "commands": {
+      "button": "Tools",
+      "changeTool": "Change Tool",
+      "availableTools": "Available Tools"
+    },
+    "speech": {
+      "start": "Start recording",
+      "stop": "Stop recording",
+      "connecting": "Connecting"
+    },
+    "fileUpload": {
+      "dragDrop": "Drag and drop files here",
+      "browse": "Browse Files",
+      "sizeLimit": "Limit:",
+      "errors": {
+        "failed": "Failed to upload",
+        "cancelled": "Cancelled upload of"
+      },
+      "actions": {
+        "cancelUpload": "Cancel upload",
+        "removeAttachment": "Remove attachment"
+      }
+    },
+    "messages": {
+      "status": {
+        "using": "Đang",
+        "used": "Xong ·"
+      },
+      "actions": {
+        "copy": {
+          "button": "Sao chép",
+          "success": "Đã sao chép!"
+        }
+      },
+      "feedback": {
+        "positive": "Helpful",
+        "negative": "Not helpful",
+        "edit": "Edit feedback",
+        "dialog": {
+          "title": "Add a comment",
+          "submit": "Submit feedback",
+          "yourFeedback": "Your feedback..."
+        },
+        "status": {
+          "updating": "Updating",
+          "updated": "Feedback updated"
+        }
+      }
+    },
+    "history": {
+      "title": "Câu đã hỏi",
+      "empty": "Chưa có câu nào",
+      "show": "Xem lịch sử"
+    },
+    "settings": {
+      "title": "Tùy chọn",
+      "customize": "Miền tài liệu, bộ truy hồi, chế độ trả lời, top_k"
+    },
+    "watermark": "Câu trả lời chỉ dựa trên các đoạn được truy hồi: hãy đối chiếu với tài liệu nguồn."
+  },
+  "threadHistory": {
+    "sidebar": {
+      "title": "Past Chats",
+      "filters": {
+        "search": "Search",
+        "placeholder": "Search conversations..."
+      },
+      "timeframes": {
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "previous7days": "Previous 7 days",
+        "previous30days": "Previous 30 days"
+      },
+      "empty": "No threads found",
+      "actions": {
+        "close": "Close sidebar",
+        "open": "Open sidebar"
+      }
+    },
+    "thread": {
+      "untitled": "Untitled Conversation",
+      "menu": {
+        "rename": "Rename",
+        "share": "Share",
+        "delete": "Delete"
+      },
+      "actions": {
+        "share": {
+          "title": "Share link to chat",
+          "button": "Share",
+          "status": {
+            "copied": "Link copied",
+            "created": "Share link created!",
+            "unshared": "Sharing disabled for this thread"
+          },
+          "error": {
+            "create": "Failed to create share link",
+            "unshare": "Failed to unshare thread"
+          }
+        },
+        "delete": {
+          "title": "Confirm deletion",
+          "description": "This will delete the thread as well as its messages and elements. This action cannot be undone",
+          "success": "Chat deleted",
+          "inProgress": "Deleting chat"
+        },
+        "rename": {
+          "title": "Rename Thread",
+          "description": "Enter a new name for this thread",
+          "form": {
+            "name": {
+              "label": "Name",
+              "placeholder": "Enter new name"
+            }
+          },
+          "success": "Thread renamed!",
+          "inProgress": "Renaming thread"
+        }
+      }
+    }
+  },
+  "navigation": {
+    "header": {
+      "chat": "Hội thoại",
+      "readme": "Giới thiệu",
+      "theme": {
+        "light": "Giao diện sáng",
+        "dark": "Giao diện tối",
+        "system": "Theo hệ thống"
+      }
+    },
+    "newChat": {
+      "button": "Hội thoại mới",
+      "dialog": {
+        "title": "Tạo hội thoại mới",
+        "description": "Lịch sử hội thoại hiện tại sẽ bị xóa. Tiếp tục?",
+        "tooltip": "Hội thoại mới"
+      }
+    },
+    "user": {
+      "menu": {
+        "settings": "Cài đặt",
+        "settingsKey": "S",
+        "apiKeys": "API Keys",
+        "logout": "Logout"
+      }
+    }
+  },
+  "apiKeys": {
+    "title": "Required API Keys",
+    "description": "To use this app, the following API keys are required. The keys are stored on your device's local storage.",
+    "success": {
+      "saved": "Saved successfully"
+    }
+  },
+  "alerts": {
+    "info": "Info",
+    "note": "Note",
+    "tip": "Tip",
+    "important": "Important",
+    "warning": "Warning",
+    "caution": "Caution",
+    "debug": "Debug",
+    "example": "Example",
+    "success": "Success",
+    "help": "Help",
+    "idea": "Idea",
+    "pending": "Pending",
+    "security": "Security",
+    "beta": "Beta",
+    "best-practice": "Best Practice"
+  },
+  "components": {
+    "MultiSelectInput": {
+      "placeholder": "Chọn..."
+    },
+    "DatePickerInput": {
+      "placeholder": {
+        "single": "Pick a date",
+        "range": "Pick a date range"
+      }
+    }
+  }
+}

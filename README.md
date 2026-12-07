@@ -22,7 +22,7 @@ src/
   retrieval/    # chunking, BM25 (tự cài), dense bi-encoder, hybrid RRF, reranker
   generation/   # prompt, LLM inference, QLoRA fine-tune
   evaluation/   # EM/F1, Recall@k, MRR, đánh giá ảo giác
-  demo/         # chatbot Gradio
+  demo/         # chatbot Chainlit (bản Gradio dự phòng)
 configs/        # file YAML cấu hình thí nghiệm
 scripts/        # script tải dữ liệu, huấn luyện, đánh giá
 notebooks/      # notebook khám phá dữ liệu, chạy trên Kaggle

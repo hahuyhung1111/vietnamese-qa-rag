@@ -252,6 +252,15 @@ def test_generator_short_circuits_without_calling_model(config):
     assert gen.calls == 0
 
 
+def test_generator_answer_with_raw_keeps_model_output(config):
+    # eval_rag.py cần văn bản thô (trước khi lọc [n]) để đo tỉ lệ trích dẫn ngoài phạm vi.
+    gen = ScriptedGenerator(config, "Đáp án ở [2] và [9].")
+    result, raw = gen.answer_with_raw("Hỏi?", CTX3)
+    assert result == {"answer": "Đáp án ở [2] và [9].", "cited_ids": ["c2"]} and raw == "Đáp án ở [2] và [9]."
+    assert gen.answer_with_raw("   ", CTX3)[1] == "" and gen.answer_with_raw("Hỏi?", [])[1] == ""
+    assert gen.calls == 1
+
+
 def test_generator_prompt_uses_generation_prompt(config):
     gen = ScriptedGenerator(config, "")
     assert gen.build_prompt("Hỏi?", CTX3).endswith("<assistant>")

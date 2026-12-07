@@ -72,6 +72,21 @@ retrieval_k: 5                      # số đoạn đưa vào LLM khi đánh gi�
 
 nli_model: "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
 
+# Đánh giá RAG toàn diện (scripts/eval_rag.py, T051). k chính của bảng và 100 mẫu chấm tay = retrieval_k.
+eval:
+  corpus_path: "data/processed/corpus.jsonl"
+  eval_paths:                       # tập test cuối: chỉ chạy khi đã chốt mô hình (Constitution, Nguyên tắc VI)
+    wiki: "data/processed/wiki_test.jsonl"
+    law: "data/processed/law_test.jsonl"
+  retrieval_config: "configs/retrieval.yaml"
+  retriever_mode: "hybrid"          # "bm25" | "dense" | "hybrid" | "rerank"
+  systems: ["extractive", "zero_shot", "qlora"]
+  k_values: [1, 3, 5, 10]           # khảo sát số đoạn đưa vào bộ trả lời
+  max_questions_per_domain: null    # giới hạn số câu mỗi miền (chọn có seed) khi thiếu giờ GPU
+  latency_target_sec: 15
+  use_nli: true                     # độ trung thực bằng NLI, chỉ tính ở k chính
+  output_dir: "outputs/eval_rag"
+
 # Chấm tay ghép cặp: 50 câu hỏi x (zero-shot, QLoRA) = 100 mẫu
 audit_sample_size: 100
 audit:

@@ -42,6 +42,7 @@ sources:
   edu:
     enabled: false
     input_path: "data/raw/edu/qd3626_vnu.pdf"
+    eval_input_path: null            # Đường dẫn bộ câu hỏi Giáo dục đã biên soạn (null = không xuất edu_eval)
     source_name: "QĐ 3626/QĐ-ĐHQGHN"
     title_prefix: "Quy chế đào tạo ĐHQGHN (QĐ 3626)"
 

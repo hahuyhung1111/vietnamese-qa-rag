@@ -394,3 +394,501 @@ def test_deterministic_wiki_split_and_anti_leakage_assertions() -> None:
             eval_positive_ids=["wiki_missing_0"],
             corpus_ids={"wiki_0_0"},
         )
+
+
+# ---------------------------------------------------------------------------
+# 8. Ca hồi quy Phase 7 Convergence (T062, T063, T064, T065)
+# ---------------------------------------------------------------------------
+
+
+def _make_mini_pipeline_dirs(
+    tmp_path: Path,
+    *,
+    wiki_train_rows: list[dict],
+    wiki_val_rows: list[dict],
+    edu_enabled: bool = False,
+    edu_text: str | None = None,
+    edu_eval_rows: list[dict] | None = None,
+) -> dict:
+    """Tạo bộ thư mục thô nhỏ trong tmp_path để kiểm định end-to-end build_corpus_pipeline."""
+    from src.runtime import save_jsonl
+
+    viquad_dir = tmp_path / "raw" / "viquad"
+    zalo_dir = tmp_path / "raw" / "zalo_legal"
+    out_dir = tmp_path / "processed"
+    splits_dir = tmp_path / "splits"
+
+    save_jsonl(viquad_dir / "train.jsonl", wiki_train_rows)
+    save_jsonl(viquad_dir / "validation.jsonl", wiki_val_rows)
+
+    save_jsonl(
+        zalo_dir / "corpus.jsonl",
+        [
+            {"_id": "d1", "title": "Luật A - Điều 1", "text": "Điều 1 quy định về học phí đại học."},
+            {"_id": "d2", "title": "Luật B - Điều 2", "text": "Điều 2 quy định về thời giờ làm việc."},
+            {"_id": "d3", "title": "Luật C - Điều 3", "text": "Điều 3 quy định về báo hiệu đường bộ."},
+        ],
+    )
+    save_jsonl(
+        zalo_dir / "queries.jsonl",
+        [
+            {"_id": "zq1", "text": "Học phí đại học quy định ở đâu?"},
+            {"_id": "zq2", "text": "Thời giờ làm việc quy định ở đâu?"},
+            {"_id": "zq3", "text": "Báo hiệu đường bộ quy định ở đâu?"},
+        ],
+    )
+    save_jsonl(
+        zalo_dir / "qrels_train.jsonl",
+        [
+            {"query-id": "zq1", "corpus-id": "d1", "score": 1},
+            {"query-id": "zq2", "corpus-id": "d2", "score": 1},
+        ],
+    )
+    save_jsonl(
+        zalo_dir / "qrels_test.jsonl",
+        [{"query-id": "zq3", "corpus-id": "d3", "score": 1}],
+    )
+
+    edu_input_path = tmp_path / "raw" / "edu" / "qd3626.txt"
+    if edu_text is not None:
+        edu_input_path.parent.mkdir(parents=True, exist_ok=True)
+        edu_input_path.write_text(edu_text, encoding="utf-8")
+
+    edu_eval_input_path: str | None = None
+    if edu_eval_rows is not None:
+        eval_file = tmp_path / "raw" / "edu" / "edu_eval.jsonl"
+        save_jsonl(eval_file, edu_eval_rows)
+        edu_eval_input_path = str(eval_file)
+
+    return {
+        "experiment": {"name": "test-build", "seed": 42, "output_dir": str(tmp_path / "out")},
+        "chunk_size": 384,
+        "chunk_overlap": 50,
+        "wiki_distractors": 0,
+        "val_ratio": 0.5,
+        "sources": {
+            "wiki": {"viquad_dir": str(viquad_dir), "viquad_source_name": "taidng/UIT-ViQuAD2.0"},
+            "law": {"zalo_dir": str(zalo_dir), "source_name": "GreenNode/zalo-ai-legal-text-retrieval-vn"},
+            "edu": {
+                "enabled": edu_enabled,
+                "input_path": str(edu_input_path),
+                "eval_input_path": edu_eval_input_path,
+                "source_name": "QĐ 3626/QĐ-ĐHQGHN",
+                "title_prefix": "Quy chế đào tạo ĐHQGHN (QĐ 3626)",
+            },
+        },
+        "outputs": {
+            "corpus_path": str(out_dir / "corpus.jsonl"),
+            "wiki_train_qa_path": str(out_dir / "wiki_train_qa.jsonl"),
+            "wiki_val_path": str(out_dir / "wiki_val.jsonl"),
+            "wiki_test_path": str(out_dir / "wiki_test.jsonl"),
+            "law_train_path": str(out_dir / "law_train.jsonl"),
+            "law_val_path": str(out_dir / "law_val.jsonl"),
+            "law_test_path": str(out_dir / "law_test.jsonl"),
+            "edu_eval_path": str(out_dir / "edu_eval.jsonl"),
+            "wiki_val_titles_path": str(splits_dir / "wiki_val_titles.txt"),
+            "wiki_test_qids_path": str(splits_dir / "wiki_test_qids.txt"),
+            "law_val_qids_path": str(splits_dir / "law_val_qids.txt"),
+            "law_test_qids_path": str(splits_dir / "law_test_qids.txt"),
+        },
+    }
+
+
+def test_t062_pipeline_blocks_wiki_train_test_title_overlap(tmp_path: Path) -> None:
+    """T062: build_corpus_pipeline chặn xuất dữ liệu khi Wiki train và test giao tiêu đề."""
+    from src.retrieval.corpus_builder import build_corpus_pipeline
+
+    cfg = _make_mini_pipeline_dirs(
+        tmp_path,
+        wiki_train_rows=[
+            {
+                "id": "tr_1",
+                "title": "Bài Trùng",
+                "context": "Nội dung bài trùng chứa đáp án X.",
+                "question": "Đáp án là gì?",
+                "answers": {"text": ["đáp án X"]},
+                "is_impossible": False,
+            },
+            {
+                "id": "tr_2",
+                "title": "Bài Riêng Train",
+                "context": "Nội dung bài riêng chứa đáp án Y.",
+                "question": "Đáp án bài riêng là gì?",
+                "answers": {"text": ["đáp án Y"]},
+                "is_impossible": False,
+            },
+        ],
+        wiki_val_rows=[
+            {
+                "id": "te_1",
+                "title": "Bài Trùng",
+                "context": "Nội dung bài trùng chứa đáp án X.",
+                "question": "Câu hỏi kiểm thử?",
+                "answers": {"text": ["đáp án X"]},
+                "is_impossible": False,
+            }
+        ],
+    )
+
+    with pytest.raises(AssertionError, match="wiki_train và wiki_test|wiki_val và wiki_test"):
+        build_corpus_pipeline(cfg, mock_mode=False)
+
+    assert not Path(cfg["outputs"]["corpus_path"]).exists()
+
+
+def test_t063_boundary_spanning_answer_and_missing_answer_evidence(tmp_path: Path) -> None:
+    """T063: Đáp án vắt ranh giới được tạo đoạn bảo toàn; đáp án không tồn tại hoặc thiếu nhãn báo lỗi."""
+    from src.retrieval.corpus_builder import build_viquad_domain
+    from src.runtime import save_jsonl
+
+    # Ngữ cảnh dài 18 từ; với chunk_size=10, chunk_overlap=2 -> chunk 0 = [0..9], chunk 1 = [8..17]
+    # Đáp án 5 từ nằm ở vị trí 7..11 bị cắt ngang ở cả hai chunk!
+    words = [f"w{i}" for i in range(18)]
+    spanning_answer = " ".join(words[7:12])
+    context = " ".join(words)
+
+    viquad_dir = tmp_path / "vq_span"
+    save_jsonl(
+        viquad_dir / "train.jsonl",
+        [
+            {
+                "id": "q_span",
+                "title": "Bài Vắt Ranh Giới",
+                "context": context,
+                "question": "Đáp án vắt ranh giới là gì?",
+                "answers": {"text": [spanning_answer]},
+                "is_impossible": False,
+            },
+            {
+                "id": "q_ok",
+                "title": "Bài Bình Thường",
+                "context": "Hà Nội là thủ đô của Việt Nam.",
+                "question": "Thủ đô Việt Nam là đâu?",
+                "answers": {"text": ["Hà Nội"]},
+                "is_impossible": False,
+            },
+        ],
+    )
+    save_jsonl(
+        viquad_dir / "validation.jsonl",
+        [
+            {
+                "id": "q_test",
+                "title": "Bài Test Riêng",
+                "context": "Vịnh Hạ Long thuộc tỉnh Quảng Ninh.",
+                "question": "Vịnh Hạ Long ở tỉnh nào?",
+                "answers": {"text": ["Quảng Ninh"]},
+                "is_impossible": False,
+            }
+        ],
+    )
+
+    res = build_viquad_domain(viquad_dir, chunk_size=10, chunk_overlap=2, val_ratio=0.5, seed=42)
+    chunk_map = {c["id"]: c for c in res["chunks"]}
+    all_samples = {s["qid"]: s for s in (res["wiki_train_qa"] + res["wiki_val"])}
+    span_sample = all_samples["q_span"]
+
+    # Phải có đúng 1 positive chunk bảo toàn nguyên vẹn đáp án vắt ranh giới (không gán toàn bộ chunk)
+    assert len(span_sample["positive_ids"]) == 1
+    pos_chunk = chunk_map[span_sample["positive_ids"][0]]
+    assert spanning_answer in pos_chunk["text"]
+    assert pos_chunk["title"] == "Bài Vắt Ranh Giới"
+
+    # Trường hợp đáp án hoàn toàn không tồn tại trong ngữ cảnh -> phải báo ValueError
+    bad_dir = tmp_path / "vq_missing_ans"
+    save_jsonl(
+        bad_dir / "train.jsonl",
+        [
+            {
+                "id": "q_bad",
+                "title": "Bài 1",
+                "context": "Nội dung chỉ nói về sông Hồng.",
+                "question": "Câu hỏi?",
+                "answers": {"text": ["đáp án không hề có trong văn bản"]},
+                "is_impossible": False,
+            },
+            {
+                "id": "q_other",
+                "title": "Bài 2",
+                "context": "Nội dung khác có đáp án A.",
+                "question": "Câu hỏi 2?",
+                "answers": {"text": ["đáp án A"]},
+                "is_impossible": False,
+            },
+        ],
+    )
+    save_jsonl(bad_dir / "validation.jsonl", [])
+    with pytest.raises(ValueError, match="Không tìm thấy bằng chứng"):
+        build_viquad_domain(bad_dir, chunk_size=10, chunk_overlap=2, val_ratio=0.5, seed=42)
+
+    # Trường hợp is_impossible=False nhưng answers rỗng -> báo ValueError (không âm thầm đổi nhãn)
+    flip_dir = tmp_path / "vq_empty_ans"
+    save_jsonl(
+        flip_dir / "train.jsonl",
+        [
+            {
+                "id": "q_flip",
+                "title": "Bài 1",
+                "context": "Nội dung mẫu.",
+                "question": "Câu hỏi?",
+                "answers": {"text": []},
+                "is_impossible": False,
+            },
+            {
+                "id": "q_ok2",
+                "title": "Bài 2",
+                "context": "Nội dung mẫu có đáp án B.",
+                "question": "Câu hỏi 2?",
+                "answers": {"text": ["đáp án B"]},
+                "is_impossible": False,
+            },
+        ],
+    )
+    save_jsonl(flip_dir / "validation.jsonl", [])
+    with pytest.raises(ValueError, match="không tự ý đổi nhãn"):
+        build_viquad_domain(flip_dir, chunk_size=10, chunk_overlap=2, val_ratio=0.5, seed=42)
+
+
+def test_t064_duplicate_qid_dedup_exact_and_reject_conflict(tmp_path: Path) -> None:
+    """T064: Khử bản ghi trùng qid hoàn toàn giống nhau và báo lỗi khi trùng qid nhưng khác nội dung."""
+    from src.retrieval.corpus_builder import build_viquad_domain
+    from src.runtime import save_jsonl
+
+    # Trùng hoàn toàn -> khử còn 1 bản ghi duy nhất
+    dup_ok_dir = tmp_path / "vq_dup_exact"
+    row_same = {
+        "id": "q_same",
+        "title": "Bài A",
+        "context": "Đại học Quốc gia Hà Nội thành lập năm 1993.",
+        "question": "Thành lập năm nào?",
+        "answers": {"text": ["1993"]},
+        "is_impossible": False,
+    }
+    save_jsonl(
+        dup_ok_dir / "train.jsonl",
+        [
+            row_same,
+            row_same,
+            {
+                "id": "q_b",
+                "title": "Bài B",
+                "context": "Sông Hồng chảy qua Hà Nội.",
+                "question": "Sông Hồng chảy qua đâu?",
+                "answers": {"text": ["Hà Nội"]},
+                "is_impossible": False,
+            },
+        ],
+    )
+    save_jsonl(dup_ok_dir / "validation.jsonl", [])
+    res = build_viquad_domain(dup_ok_dir, val_ratio=0.5, seed=42)
+    qids = [s["qid"] for s in (res["wiki_train_qa"] + res["wiki_val"])]
+    assert qids.count("q_same") == 1
+
+    # Trùng qid nhưng khác nội dung -> báo ValueError
+    dup_bad_dir = tmp_path / "vq_dup_conflict"
+    save_jsonl(
+        dup_bad_dir / "train.jsonl",
+        [
+            row_same,
+            {**row_same, "question": "Câu hỏi khác nhưng dùng chung qid?"},
+            {
+                "id": "q_b",
+                "title": "Bài B",
+                "context": "Sông Hồng chảy qua Hà Nội.",
+                "question": "Sông Hồng chảy qua đâu?",
+                "answers": {"text": ["Hà Nội"]},
+                "is_impossible": False,
+            },
+        ],
+    )
+    save_jsonl(dup_bad_dir / "validation.jsonl", [])
+    with pytest.raises(ValueError, match="qid trùng lặp"):
+        build_viquad_domain(dup_bad_dir, val_ratio=0.5, seed=42)
+
+
+def test_t065_optional_edu_eval_branch_and_invalid_reference(tmp_path: Path) -> None:
+    """T065: Nhánh edu_eval chỉ xuất khi bật và có bộ câu hỏi hợp lệ; từ chối tham chiếu điều khoản sai."""
+    from src.retrieval.corpus_builder import build_corpus_pipeline
+    from src.runtime import load_jsonl
+
+    base_train = [
+        {
+            "id": "tr_1",
+            "title": "Bài Train 1",
+            "context": "Nội dung bài 1 có đáp án một.",
+            "question": "Câu 1?",
+            "answers": {"text": ["đáp án một"]},
+            "is_impossible": False,
+        },
+        {
+            "id": "tr_2",
+            "title": "Bài Train 2",
+            "context": "Nội dung bài 2 có đáp án hai.",
+            "question": "Câu 2?",
+            "answers": {"text": ["đáp án hai"]},
+            "is_impossible": False,
+        },
+    ]
+    base_test = [
+        {
+            "id": "te_1",
+            "title": "Bài Test Riêng",
+            "context": "Nội dung bài test có đáp án ba.",
+            "question": "Câu test?",
+            "answers": {"text": ["đáp án ba"]},
+            "is_impossible": False,
+        }
+    ]
+    edu_raw = (
+        "Chương I. QUY ĐỊNH CHUNG\n"
+        "Điều 5. Khối lượng học tập\n"
+        "Khối lượng học tập tối thiểu trong một học kỳ chính không ít hơn 14 tín chỉ.\n"
+    )
+
+    # 1. Tắt edu hoặc bật edu nhưng không có eval_input_path -> không xuất edu_eval.jsonl giả
+    cfg_no_eval = _make_mini_pipeline_dirs(
+        tmp_path / "case_no_eval",
+        wiki_train_rows=base_train,
+        wiki_val_rows=base_test,
+        edu_enabled=True,
+        edu_text=edu_raw,
+        edu_eval_rows=None,
+    )
+    stats_no_eval = build_corpus_pipeline(cfg_no_eval, mock_mode=False)
+    assert stats_no_eval["num_chunks_edu"] == 1
+    assert stats_no_eval["num_edu_eval"] == 0
+    assert not Path(cfg_no_eval["outputs"]["edu_eval_path"]).exists()
+
+    # 2. Bật edu + có bộ câu hỏi hợp lệ -> xuất edu_eval.jsonl đúng schema
+    cfg_with_eval = _make_mini_pipeline_dirs(
+        tmp_path / "case_with_eval",
+        wiki_train_rows=base_train,
+        wiki_val_rows=base_test,
+        edu_enabled=True,
+        edu_text=edu_raw,
+        edu_eval_rows=[
+            {
+                "qid": "edu_q1",
+                "question": "Khối lượng học tập tối thiểu mỗi học kỳ là bao nhiêu tín chỉ?",
+                "answers": ["14 tín chỉ"],
+                "positive_ids": ["edu_qd3626_d5_0"],
+                "is_impossible": False,
+                "domain": "edu",
+            }
+        ],
+    )
+    stats_with_eval = build_corpus_pipeline(cfg_with_eval, mock_mode=False)
+    assert stats_with_eval["num_edu_eval"] == 1
+    edu_out = load_jsonl(cfg_with_eval["outputs"]["edu_eval_path"])
+    assert len(edu_out) == 1 and edu_out[0]["qid"] == "edu_q1"
+
+    # 3. Bộ câu hỏi edu tham chiếu mã điều khoản không tồn tại -> phải báo ValueError
+    cfg_bad_ref = _make_mini_pipeline_dirs(
+        tmp_path / "case_bad_ref",
+        wiki_train_rows=base_train,
+        wiki_val_rows=base_test,
+        edu_enabled=True,
+        edu_text=edu_raw,
+        edu_eval_rows=[
+            {
+                "qid": "edu_bad",
+                "question": "Điều 99 quy định gì?",
+                "answers": ["không có"],
+                "positive_ids": ["edu_qd3626_d99_0"],
+                "is_impossible": False,
+                "domain": "edu",
+            }
+        ],
+    )
+    with pytest.raises(ValueError, match="không tồn tại trong corpus"):
+        build_corpus_pipeline(cfg_bad_ref, mock_mode=False)
+
+
+# ---------------------------------------------------------------------------
+# 9. Ca hồi quy Phase 8 Convergence (T066, T067)
+# ---------------------------------------------------------------------------
+
+
+def test_t066_pipeline_blocks_wiki_same_context_different_title(tmp_path: Path) -> None:
+    """T066: Cùng ngữ cảnh chứa đáp án giữa train và test dù khác tiêu đề vẫn phải bị chặn trước khi ghi."""
+    from src.retrieval.corpus_builder import build_corpus_pipeline
+
+    shared_context = "Đại học Quốc gia Hà Nội được thành lập theo Nghị định 97/CP ngày 10 tháng 12 năm 1993."
+    cfg = _make_mini_pipeline_dirs(
+        tmp_path,
+        wiki_train_rows=[
+            {
+                "id": "tr_ctx_1",
+                "title": "Tiêu Đề Train A",
+                "context": shared_context,
+                "question": "Thành lập theo nghị định nào?",
+                "answers": {"text": ["Nghị định 97/CP"]},
+                "is_impossible": False,
+            },
+            {
+                "id": "tr_ctx_2",
+                "title": "Tiêu Đề Train B",
+                "context": "Sông Hồng là dòng sông lớn nhất miền Bắc Việt Nam.",
+                "question": "Sông nào lớn nhất miền Bắc?",
+                "answers": {"text": ["Sông Hồng"]},
+                "is_impossible": False,
+            },
+        ],
+        wiki_val_rows=[
+            {
+                "id": "te_ctx_1",
+                "title": "Tiêu Đề Test Khác Hẳn",
+                "context": shared_context,
+                "question": "Nghị định thành lập ĐHQGHN là gì?",
+                "answers": {"text": ["Nghị định 97/CP"]},
+                "is_impossible": False,
+            }
+        ],
+    )
+
+    with pytest.raises(AssertionError, match="ngữ cảnh trùng"):
+        build_corpus_pipeline(cfg, mock_mode=False)
+
+    assert not Path(cfg["outputs"]["corpus_path"]).exists()
+    assert not Path(cfg["outputs"]["wiki_val_titles_path"]).exists()
+
+
+def test_t067_duplicate_qid_impossible_different_context_rejected(tmp_path: Path) -> None:
+    """T067: Hai câu is_impossible=True trùng qid và câu hỏi nhưng khác context phải bị báo lỗi."""
+    from src.retrieval.corpus_builder import build_viquad_domain
+    from src.runtime import save_jsonl
+
+    viquad_dir = tmp_path / "vq_imp_conflict"
+    save_jsonl(
+        viquad_dir / "train.jsonl",
+        [
+            {
+                "id": "q_imp_dup",
+                "title": "Bài A",
+                "context": "Ngữ cảnh số một nói về Đại học Quốc gia Hà Nội.",
+                "question": "Ai là hiệu trưởng năm 1900?",
+                "answers": {"text": []},
+                "is_impossible": True,
+            },
+            {
+                "id": "q_imp_dup",
+                "title": "Bài A",
+                "context": "Ngữ cảnh số hai hoàn toàn khác nói về Vịnh Hạ Long.",
+                "question": "Ai là hiệu trưởng năm 1900?",
+                "answers": {"text": []},
+                "is_impossible": True,
+            },
+            {
+                "id": "q_other",
+                "title": "Bài B",
+                "context": "Sông Hồng bắt nguồn từ tỉnh Vân Nam.",
+                "question": "Sông Hồng bắt nguồn từ đâu?",
+                "answers": {"text": ["Vân Nam"]},
+                "is_impossible": False,
+            },
+        ],
+    )
+    save_jsonl(viquad_dir / "validation.jsonl", [])
+
+    with pytest.raises(ValueError, match="qid trùng lặp"):
+        build_viquad_domain(viquad_dir, val_ratio=0.5, seed=42)

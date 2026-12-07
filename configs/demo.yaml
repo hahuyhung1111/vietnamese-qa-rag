@@ -22,6 +22,7 @@ top_k_max: 10
 corpus_path: "data/processed/corpus.jsonl"
 generation_config: "configs/generation_qlora.yaml"
 use_lora_adapter: true              # false: chạy Qwen zero-shot
+adapter_dir: null                   # thư mục adapter LoRA; null = lora.adapter_dir trong generation_config
 
 empty_question_message: "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."
 

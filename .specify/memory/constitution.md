@@ -1,4 +1,23 @@
 <!--
+Sync Impact Report (2026-12-07 — v1.0.2 → v1.0.3)
+=================================================
+Version change: 1.0.2 → 1.0.3 (PATCH: đổi công cụ giao diện demo trong mục Sản phẩm nộp,
+không đổi nguyên tắc nào).
+
+Modified sections:
+  - Sản phẩm nộp: "Demo (chatbot Gradio)" → "Demo (chatbot Chainlit; bản Gradio giữ làm dự phòng)".
+    Lý do: giao diện chat có chỉ báo từng bước truy hồi/sinh và khung trích dẫn mở khi bấm [n] (T060).
+Added sections: không có
+Removed sections: không có
+
+Templates / tài liệu:
+  ✅ specs/001-vietnamese-qa-rag/plan.md, tasks.md (T060): cập nhật cùng lần sửa này
+  ✅ requirements.txt: thêm chainlit, opentelemetry (ghim), pycloudflared
+  ✅ docs/phan_cong.md: đã sửa sau khi nhóm đồng ý
+
+Deferred TODOs: giữ nguyên TODO(GROUP_NUMBER), TODO(INSTRUCTOR_ACCOUNTS).
+
+---- Báo cáo trước (2026-12-04 — v1.0.1 → v1.0.2) ----
 Sync Impact Report (2026-12-04 — v1.0.1 → v1.0.2)
 =================================================
 Version change: 1.0.1 → 1.0.2 (PATCH: đồng bộ mục Quy trình phát triển với mô hình
@@ -205,8 +224,8 @@ cho điểm tốt khi không vượt baseline nếu phân tích được nguyên
 - Giới hạn nội dung: proposal 2 trang, milestone 4 trang, báo cáo cuối 8 trang (không tính
   References, Limitations, Đóng góp của thành viên, Appendix).
 - Slide thuyết trình 10–12 phút.
-- Demo (chatbot Gradio) PHẢI chạy được từ một lệnh ghi trong README, hiển thị câu trả lời kèm
-  đoạn nguồn được truy hồi.
+- Demo (chatbot Chainlit; bản Gradio giữ làm dự phòng) PHẢI chạy được từ một lệnh ghi trong
+  README, hiển thị câu trả lời kèm đoạn nguồn được truy hồi.
 - Repo GitHub công khai hoặc mời giảng viên từ tuần 1, với TODO(INSTRUCTOR_ACCOUNTS).
 
 ## Quy trình phát triển
@@ -239,4 +258,4 @@ cho điểm tốt khi không vượt baseline nếu phân tích được nguyên
 - Rà soát tuân thủ: cuối mỗi tuần, khi review chéo, kiểm tra các dòng **Kiểm tra** của từng
   nguyên tắc.
 
-**Version**: 1.0.2 | **Ratified**: 2026-11-08 | **Last Amended**: 2026-12-04
+**Version**: 1.0.3 | **Ratified**: 2026-11-08 | **Last Amended**: 2026-12-07

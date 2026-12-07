@@ -1,0 +1,79 @@
+"""Kiểm thử phần định dạng nội dung cho bản Chainlit thử nghiệm (`src/demo/chainlit_view.py`), không cần Chainlit.
+
+Người sở hữu: Hà Huy Hưng
+"""
+
+from __future__ import annotations
+
+from src.demo import chainlit_view as cv
+
+
+def _result(**kw):
+    base = {
+        "question": "Sông Hồng bắt nguồn từ đâu?", "answer": "Vân Nam, Trung Quốc [1].", "cited_ids": ["c1"],
+        "latency_sec": 2.5, "notices": [], "mock_components": [], "error": None, "status": "answer",
+        "settings": {"domain_filter": "all", "retriever_mode": "hybrid", "reader_mode": "generative", "top_k": 2},
+        "contexts": [
+            {"id": "c1", "title": "Sông Hồng", "text": "Sông Hồng bắt nguồn từ Vân Nam.", "domain": "wiki",
+             "source": "viquad", "rank": 1, "score": 3.14159, "cited": True},
+            {"id": "c2", "title": "Phở", "text": "Phở là món ăn.", "domain": "wiki", "source": "wikipedia",
+             "rank": 2, "score": 0.5, "cited": False},
+        ],
+    }
+    base.update(kw)
+    return base
+
+
+def test_source_name_matches_citation_marker():
+    # Chainlit biến chỗ nào trong câu trả lời trùng tên thẻ thành link mở khung bên: tên thẻ chính là "[n]".
+    assert cv.source_name(1) == "[1]"
+
+
+def test_source_elements_one_per_context_with_metadata_and_text():
+    elements = cv.source_elements(_result())
+    assert [e["name"] for e in elements] == ["[1]", "[2]"]
+    first = elements[0]["content"]
+    for text in ("Sông Hồng", "c1", "wiki", "viquad", "3.1416", "Sông Hồng bắt nguồn từ Vân Nam.", "Được trích dẫn"):
+        assert text in first
+    assert "Được trích dẫn" not in elements[1]["content"]
+    assert all(e["display"] == "side" for e in elements)
+
+
+def test_retrieval_step_summary():
+    text = cv.retrieval_step_text(_result())
+    assert "2 đoạn" in text and "hybrid" in text and "all" in text
+
+
+def test_answer_step_summary():
+    text = cv.answer_step_text(_result())
+    assert "generative" in text and "1 đoạn được trích" in text and "2.50 giây" in text
+
+
+def test_answer_markdown_keeps_citations_and_lists_all_sources():
+    md = cv.answer_markdown(_result())
+    assert md.startswith("Vân Nam, Trung Quốc [1].")
+    # dòng nguồn cuối có đủ tên thẻ, nên đoạn không được trích vẫn mở được ở khung bên
+    assert "[1] Sông Hồng" in md and "[2] Phở" in md
+    assert "2.50 giây" in md
+
+
+def test_answer_markdown_refusal_and_error():
+    md = cv.answer_markdown(_result(status="refusal", cited_ids=[], answer="Không tìm thấy thông tin trong tài liệu."))
+    assert "từ chối" in md.lower()
+    md = cv.answer_markdown(_result(status="error", error="Lỗi X", answer="", contexts=[]))
+    assert "Lỗi X" in md and "Nguồn" not in md
+
+
+def test_answer_markdown_empty_question():
+    assert cv.answer_markdown(_result(status="empty", answer="Vui lòng nhập câu hỏi.", contexts=[])) \
+        == "Vui lòng nhập câu hỏi."
+
+
+def test_answer_markdown_small_talk_is_just_the_reply():
+    assert cv.answer_markdown(_result(status="smalltalk", answer="Chào bạn!", contexts=[], cited_ids=[])) \
+        == "Chào bạn!"
+
+
+def test_welcome_message_mentions_mock_components():
+    assert "giả lập" in cv.welcome_markdown(["kho tài liệu"])
+    assert "giả lập" not in cv.welcome_markdown([])

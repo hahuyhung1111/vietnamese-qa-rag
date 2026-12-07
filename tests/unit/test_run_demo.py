@@ -1,0 +1,59 @@
+"""Kiểm thử `scripts/run_demo.py`: dựng lệnh chạy Chainlit và biến môi trường, không khởi động server.
+
+Người sở hữu: Hà Huy Hưng
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_script():
+    spec = importlib.util.spec_from_file_location("run_demo_script", ROOT / "scripts" / "run_demo.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+rd = _load_script()
+
+
+def test_chainlit_command_runs_app_on_configured_port():
+    cmd, env = rd.chainlit_command(ROOT / "configs" / "demo.yaml", ["use_mock_fallback=true"], port=7861)
+    assert cmd[:4] == [sys.executable, "-m", "chainlit", "run"]
+    assert Path(cmd[4]) == ROOT / "src" / "demo" / "chainlit_app.py"
+    assert cmd[cmd.index("--port") + 1] == "7861" and "--headless" in cmd
+    assert cmd[cmd.index("--host") + 1] == "127.0.0.1"
+
+
+def test_chainlit_env_points_to_repo_ui_dir_config_and_overrides():
+    _, env = rd.chainlit_command(ROOT / "configs" / "demo.yaml", ["use_mock_fallback=true", "top_k=3"], port=7860)
+    assert Path(env["CHAINLIT_APP_ROOT"]) == ROOT / "src" / "demo" / "chainlit_ui"
+    assert (Path(env["CHAINLIT_APP_ROOT"]) / ".chainlit" / "config.toml").is_file()
+    assert Path(env["DEMO_CONFIG"]) == ROOT / "configs" / "demo.yaml"
+    assert rd.split_overrides(env["DEMO_OVERRIDES"]) == ["use_mock_fallback=true", "top_k=3"]
+
+
+def test_split_overrides_handles_empty_and_paths_with_spaces():
+    assert rd.split_overrides("") == []
+    joined = rd.join_overrides(["adapter_dir=/kaggle/input/my run/checkpoints/qlora", "share=true"])
+    assert rd.split_overrides(joined) == ["adapter_dir=/kaggle/input/my run/checkpoints/qlora", "share=true"]
+
+
+def test_parse_args_defaults_to_chainlit_with_gradio_fallback():
+    assert rd.parse_args([]).ui == "chainlit"
+    assert rd.parse_args(["--ui", "gradio", "--override", "share=true"]).ui == "gradio"
+
+
+def test_vietnamese_translation_shipped_for_default_locale():
+    import json
+
+    ui = ROOT / "src" / "demo" / "chainlit_ui" / ".chainlit" / "translations"
+    for name in ("vi-VN.json", "en-US.json"):  # trình duyệt tiếng Anh cũng thấy giao diện tiếng Việt
+        data = json.loads((ui / name).read_text(encoding="utf-8"))
+        assert data["chat"]["input"]["placeholder"] == "Nhập câu hỏi tiếng Việt..."

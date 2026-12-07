@@ -27,7 +27,7 @@
 - Chọn LLM mã nguồn mở cỡ 1.5B–7B hỗ trợ tiếng Việt. Thiết kế prompt có trích dẫn nguồn [1], [2] và cho phép từ chối khi không có thông tin.
 - **QLoRA fine-tune** trên dữ liệu dạng (ngữ cảnh truy hồi, câu hỏi, câu trả lời) sinh từ ViQuAD train, gồm cả mẫu cần từ chối.
 - **Đánh giá ảo giác:** tỉ lệ trả lời bừa câu không có đáp án, độ trung thực so với ngữ cảnh (LLM-as-judge hoặc NLI), kèm chấm tay 100 mẫu.
-- Chatbot demo bằng Gradio, hiển thị câu trả lời kèm đoạn nguồn.
+- Chatbot demo bằng Chainlit (bản Gradio dự phòng), hiển thị câu trả lời kèm đoạn nguồn.
 
 ### Việc chung
 - **(Mở rộng, nếu kịp) Kho quy chế đào tạo ĐHQGHN cho demo:** nếu dùng để đánh giá thì mỗi người soạn khoảng 30 câu hỏi kèm điều khoản nguồn.

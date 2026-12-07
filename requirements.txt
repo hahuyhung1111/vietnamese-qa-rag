@@ -29,3 +29,9 @@ pandas==2.3.3
 scikit-learn==1.6.1
 tqdm==4.67.3
 pyyaml==6.0.3
+
+# Giao diện Chatbot Demo Chainlit (T060); gradio ở trên là bản dự phòng
+chainlit==2.12.0
+opentelemetry-api==1.45.3   # chainlit -> literalai -> traceloop-sdk cần LogExporter, opentelemetry 1.46 đã bỏ
+opentelemetry-sdk==1.45.3
+pycloudflared==0.3.0        # link công khai khi chạy demo trên Kaggle (share=true)

@@ -1,8 +1,8 @@
-# Contract: Cấu hình YAML, CLI Scripts & Giao diện Gradio Demo
+# Contract: Cấu hình YAML, CLI Scripts & Giao diện Chatbot Demo
 
 **Branch**: `001-vietnamese-qa-rag` | **Date**: 2026-12-02
 
-Tài liệu này quy định cấu trúc các tệp cấu hình dưới `configs/`, tham số dòng lệnh của `scripts/` và hợp đồng giao diện web `Gradio` tại `src/demo/app.py`.
+Tài liệu này quy định cấu trúc các tệp cấu hình dưới `configs/`, tham số dòng lệnh của `scripts/` và hợp đồng giao diện web Chatbot Demo: `Chainlit` tại `src/demo/chainlit_app.py` (T060), bản `Gradio` dự phòng tại `src/demo/app.py`; hai bản dùng chung `DemoBackend`.
 
 ---
 
@@ -50,13 +50,13 @@ Mọi script huấn luyện và đánh giá nhận tối thiểu `--config <path
   - `python scripts/build_qlora_data.py --config configs/generation_qlora.yaml` -> sinh `data/processed/qlora_train.jsonl` và `qlora_val.jsonl` từ tập train sạch.
   - `python scripts/train_qlora.py --config configs/generation_qlora.yaml` -> tinh chỉnh QLoRA 4-bit NF4 trên 1 GPU 15 GB VRAM, lưu LoRA adapter vào `checkpoints/qlora/`.
   - `python scripts/eval_rag.py --config configs/generation_qlora.yaml` -> đánh giá zero-shot LLM, QLoRA LLM và Extractive RAG baseline; xuất bảng `EM`/`F1`, `Answer Containment` (`Chứa đáp án`), `Citation Precision/Recall`, `False Answer/Abstention`, `NLI Faithfulness`, thời gian phản hồi trung bình (`latency_sec`) và `outputs/hallucination_audit_100.{jsonl,csv}`.
-  - `python scripts/run_demo.py --config configs/demo.yaml` -> khởi chạy giao diện web Gradio.
+  - `python scripts/run_demo.py --config configs/demo.yaml` -> khởi chạy giao diện web Chainlit (`--ui gradio`: bản Gradio dự phòng; `--override share=true`: link công khai qua Cloudflare khi chạy trên Kaggle).
 - **Tích hợp toàn hệ thống (Phase 6)**:
   - `python scripts/reproduce_all.py` -> chạy tuần tự các kịch bản đánh giá và xuất toàn bộ bảng kết quả báo cáo cuối vào `outputs/final_tables/`.
 
 ---
 
-## 3. Hợp đồng Giao diện Chatbot Demo (`src/demo/app.py`)
+## 3. Hợp đồng Giao diện Chatbot Demo (`src/demo/chainlit_app.py`, dự phòng `src/demo/app.py`)
 
 - **Đầu vào người dùng**:
   - `question: str` — Câu hỏi tiếng Việt.

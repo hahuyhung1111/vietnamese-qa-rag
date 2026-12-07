@@ -1,0 +1,5 @@
+# Chainlit tự sinh khi chạy: tệp nội dung thẻ nguồn và bản dịch mặc định các ngôn ngữ khác.
+.files/
+.chainlit/translations/*
+!.chainlit/translations/vi-VN.json
+!.chainlit/translations/en-US.json

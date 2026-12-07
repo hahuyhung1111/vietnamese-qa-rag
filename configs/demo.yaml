@@ -1,4 +1,4 @@
-# Cấu hình Chatbot Demo Gradio (US3).
+# Cấu hình Chatbot Demo (US3): giao diện Chainlit, bản Gradio dự phòng (scripts/run_demo.py --ui gradio).
 # Người sở hữu: Hà Huy Hưng
 # Chạy thử khi chưa có kho/retriever thật:
 #   python scripts/run_demo.py --config configs/demo.yaml --override use_mock_fallback=true
@@ -25,6 +25,28 @@ use_lora_adapter: true              # false: chạy Qwen zero-shot
 adapter_dir: null                   # thư mục adapter LoRA; null = lora.adapter_dir trong generation_config
 
 empty_question_message: "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."
+
+# Câu giao tiếp: tin nhắn CHỈ gồm một mẫu dưới đây (bỏ dấu câu, chữ hoa, tiểu từ cuối câu) được đáp ngay, không qua
+# truy hồi và mô hình. Câu có nội dung khác ("Xin chào, Sông Hồng bắt nguồn từ đâu?") vẫn đi luồng RAG.
+small_talk_particles: ["bạn", "nhé", "nha", "ạ", "à", "nhiều", "bot", "ad", "nhá"]
+small_talk:
+  - patterns: ["hi", "hello", "helo", "hey", "alo", "chào", "xin chào", "chào buổi sáng", "chào buổi tối",
+               "good morning"]
+    reply: >-
+      Chào bạn! Mình là chatbot hỏi đáp tiếng Việt, trả lời dựa trên tài liệu Wikipedia, văn bản luật và quy chế
+      đào tạo, kèm số nguồn [n] để bạn kiểm chứng. Bạn hãy đặt một câu hỏi cụ thể, ví dụ "Sông Hồng bắt nguồn từ
+      đâu?" hoặc "Người lao động được làm thêm tối đa bao nhiêu giờ?".
+  - patterns: ["cảm ơn", "cám ơn", "thanks", "thank you", "tks", "ok", "oke", "okay"]
+    reply: "Không có gì! Bạn cứ hỏi tiếp nếu cần tra cứu thêm."
+  - patterns: ["bạn là ai", "bạn là gì", "bạn làm được gì", "bạn giúp được gì", "giới thiệu", "help", "hướng dẫn",
+               "cách dùng"]
+    reply: >-
+      Mình là chatbot hỏi đáp tiếng Việt dùng kỹ thuật RAG: tìm các đoạn tài liệu liên quan (Wikipedia, luật, quy chế
+      đào tạo) rồi trả lời dựa trên các đoạn đó, ghi số nguồn [n] sau mỗi thông tin; bấm vào [n] để xem đoạn gốc.
+      Nếu tài liệu không có thông tin, mình sẽ nói là không tìm thấy thay vì đoán. Bạn đổi miền tài liệu, bộ truy hồi
+      và số đoạn ở nút cài đặt cạnh ô nhập.
+  - patterns: ["tạm biệt", "bye", "bai", "goodbye"]
+    reply: "Tạm biệt bạn! Hẹn gặp lại."
 
 share: false
 server_port: 7860

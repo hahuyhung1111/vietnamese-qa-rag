@@ -32,13 +32,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.demo.retrievers import RETRIEVER_MODES
 from src.retrieval.base import validate_retrieval_candidates
 from src.runtime import load_config, load_jsonl, validate_corpus_chunk, validate_grounded_answer
 
 ROOT = Path(__file__).resolve().parents[2]
 
 DOMAINS = ("all", "wiki", "law", "edu")
-RETRIEVER_MODES = ("bm25", "dense", "hybrid", "rerank")
 READER_MODES = ("generative", "extractive")
 LATENCY_TARGET_SEC = 15.0
 DEFAULT_EMPTY_QUESTION_MESSAGE = "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."
@@ -57,13 +57,29 @@ class ComponentError(RuntimeError):
 
 
 # ---------------------------------------------------------------- nạp thành phần thật
-def default_retriever_factory(mode: str, chunks: list[dict[str, Any]]) -> Any:
-    """Bộ truy hồi thật của US1 cho `mode`, dựng trên `chunks`."""
-    if mode == "bm25":
-        from src.retrieval.bm25 import BM25Retriever
+def make_retriever_factory(config: Mapping[str, Any]) -> RetrieverFactory:
+    """Bộ truy hồi thật của US1 (`src/demo/retrievers.py`) theo `retrieval_config` của demo.
 
-        return BM25Retriever(chunks)
-    raise NotImplementedError(f"Bộ truy hồi '{mode}' thật chưa được nối vào demo (chờ US1)")
+    Phần kho của một miền dùng chỉ mục riêng (hậu tố `_wiki`, `_law`, `_edu`) để không ghi đè chỉ mục cả kho mà
+    `scripts/eval_rag.py` cũng dùng; một bộ nhớ đệm chung giữ mô hình bge-m3/reranker và BM25/Dense đã dựng, nên đổi
+    chế độ hay đổi miền không nạp lại mô hình.
+    """
+    cache: dict[Any, Any] = {}
+    retrieval_cfg: dict[str, Any] = {}
+
+    def factory(mode: str, chunks: list[dict[str, Any]]) -> Any:
+        from src.demo.retrievers import build_retriever
+
+        if not retrieval_cfg:
+            retrieval_cfg.update(load_config(_resolve(config.get("retrieval_config", "configs/retrieval.yaml"))))
+        domains = sorted({str(c.get("domain", "")) for c in chunks})
+        suffix = f"_{domains[0]}" if len(domains) == 1 else ""
+        return build_retriever(mode, {c["id"]: c for c in chunks}, retrieval_cfg, index_suffix=suffix, cache=cache)
+
+    return factory
+
+
+default_retriever_factory = make_retriever_factory({})
 
 
 def make_reader_factory(config: Mapping[str, Any]) -> ReaderFactory:
@@ -453,7 +469,7 @@ def create_backend_from_config(
 
     return DemoBackend(
         corpus,
-        retriever_factory=retriever_factory or default_retriever_factory,
+        retriever_factory=retriever_factory or make_retriever_factory(config),
         reader_factory=reader_factory or make_reader_factory(config),
         use_mock_fallback=use_mock,
         default_domain=config.get("domain_filter", "all"),

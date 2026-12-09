@@ -22,7 +22,9 @@ Luồng:
 
 Các bảng: `retrieval` (Recall@k, MRR@10 theo miền), `retrieval_ablation`, `extractive_qa` (EM/F1 HasAns/NoAns/
 Overall), `rag_comparison` (ba hệ thống ở k chính), `hallucination` (trả lời bừa, từ chối nhầm, trích dẫn sai,
-faithfulness theo miền), `rag_k_sweep` (theo k).
+faithfulness theo miền), `rag_k_sweep` (theo k), và từ kết quả chấm tay (`scripts/summarize_audit.py`):
+`audit_labels`, `audit_labels_by_stratum` (tỉ lệ nhãn người chấm), `audit_agreement` (Cohen's kappa),
+`audit_vs_auto` (nhãn người so với chỉ số tự động).
 
 Trả về mã 1 nếu có bước chạy lỗi (bảng của các bước khác vẫn được ghi).
 """
@@ -51,6 +53,10 @@ SYSTEM_NAMES = {"extractive": "Extractive RAG", "zero_shot": "Qwen3-4B zero-shot
 STATUS_TEXT = {"ok": "đã chạy", "builtin": "giả lập dựng sẵn", "reused": "dùng lại kết quả bước khác",
                "missing_script": "thiếu script", "failed": "lỗi", "not_run": "không chạy (dùng kết quả có sẵn)"}
 DEFAULT_RUNNER: Callable[..., Any] = subprocess.run
+AUDIT_LABEL_COLUMNS = {"grounded": "Có căn cứ", "intrinsic_hallucination": "Ảo giác nội tại",
+                       "extrinsic_hallucination": "Ảo giác ngoại lai", "correct_abstention": "Từ chối đúng",
+                       "false_abstention": "Từ chối nhầm"}
+AUDIT_STRATA = {"wiki_has_answer": "Wiki có đáp án", "wiki_no_answer": "Wiki không đáp án", "law": "Luật"}
 
 
 def _resolve(path: str | Path) -> Path:
@@ -259,6 +265,57 @@ def build_k_sweep_table(results_dir: Path) -> Table | None:
     return Table("Khảo sát số đoạn k", columns, rows, notes)
 
 
+def _audit_label_row(stats: Mapping[str, Any]) -> dict[str, Any]:
+    row: dict[str, Any] = {"Số mẫu": stats["n"]}
+    row.update({col: stats["rates"].get(label) for label, col in AUDIT_LABEL_COLUMNS.items()})
+    row["Ảo giác / câu đã trả lời"] = stats.get("hallucination_rate_answered")
+    return row
+
+
+def build_audit_tables(results_dir: Path) -> dict[str, Table]:
+    """Bảng chấm tay từ `summary.json` của `scripts/summarize_audit.py summarize`."""
+    summary = _read_json(results_dir / "summary.json")
+    if summary is None:
+        return {}
+    notes = ["Tỉ lệ trên số mẫu người 1 chấm (sau khi hai người thống nhất các mẫu lệch nhau)."]
+    if summary.get("partial"):
+        notes.insert(0, f"CHƯA ĐỦ: mới chấm {summary['n_labeled']}/{summary['n_samples']} mẫu.")
+    if summary.get("mock"):
+        notes.insert(0, "Kết quả giả lập, không phải số thật.")
+    rate_cols = ["Số mẫu", *AUDIT_LABEL_COLUMNS.values(), "Ảo giác / câu đã trả lời"]
+    name = lambda s: SYSTEM_NAMES.get(s, s)  # noqa: E731
+
+    labels = [{"Hệ thống": name(s), **_audit_label_row(st)} for s, st in summary["labels"].items()]
+    by_stratum = [{"Hệ thống": name(s), "Tầng": AUDIT_STRATA.get(st, st), **_audit_label_row(stats)}
+                  for s, strata in summary["labels_by_stratum"].items() for st, stats in strata.items()]
+
+    ag = summary["agreement"]
+    agreement = [
+        {"Thang nhãn": "5 nhãn", "Số cặp": ag["n_pairs"], "Tỉ lệ đồng ý": ag["observed"], "Cohen's κ": ag["kappa"]},
+        {"Thang nhãn": "3 nhóm (có căn cứ / ảo giác / từ chối)", "Số cặp": ag["n_pairs"],
+         "Tỉ lệ đồng ý": ag["observed_coarse"], "Cohen's κ": ag["kappa_coarse"]},
+    ]
+    ab, faith = summary["auto_abstention"], summary["faithfulness_by_label"]
+    vs_auto = [
+        {"Đối chiếu": "Từ chối: máy và người cùng kết luận (tỉ lệ)", "Số mẫu": ab["n"], "Giá trị": ab["agreement"]},
+        {"Đối chiếu": "Từ chối: người thấy, máy bỏ sót (số mẫu)", "Số mẫu": ab["n"], "Giá trị": ab["human_only"]},
+        {"Đối chiếu": "Từ chối: máy báo, người không thấy (số mẫu)", "Số mẫu": ab["n"], "Giá trị": ab["auto_only"]},
+        {"Đối chiếu": "Faithfulness TB: câu có căn cứ", "Số mẫu": faith["grounded"]["n"],
+         "Giá trị": faith["grounded"]["mean"]},
+        {"Đối chiếu": "Faithfulness TB: câu ảo giác", "Số mẫu": faith["hallucination"]["n"],
+         "Giá trị": faith["hallucination"]["mean"]},
+    ]
+    return {
+        "audit_labels": Table("Chấm tay: tỉ lệ nhãn theo hệ thống", ["Hệ thống", *rate_cols], labels, notes),
+        "audit_labels_by_stratum": Table("Chấm tay: tỉ lệ nhãn theo tầng", ["Hệ thống", "Tầng", *rate_cols],
+                                         by_stratum, notes),
+        "audit_agreement": Table("Chấm tay: độ đồng thuận giữa hai người chấm",
+                                 ["Thang nhãn", "Số cặp", "Tỉ lệ đồng ý", "Cohen's κ"], agreement, notes[:-1]),
+        "audit_vs_auto": Table("Chấm tay: đối chiếu nhãn người với chỉ số tự động", ["Đối chiếu", "Số mẫu", "Giá trị"],
+                               vs_auto, notes),
+    }
+
+
 # ---------------------------------------------------------------- ghi bảng
 def _fmt(value: Any, decimals: int) -> str:
     if value is None or value == "":
@@ -270,7 +327,7 @@ def _fmt(value: Any, decimals: int) -> str:
 
 def _tex_escape(text: str) -> str:
     for a, b in (("\\", "\\textbackslash{}"), ("&", "\\&"), ("%", "\\%"), ("_", "\\_"), ("#", "\\#"),
-                 ("$", "\\$"), ("{", "\\{"), ("}", "\\}"), ("τ", "$\\tau$"), ("<", "$<$")):
+                 ("$", "\\$"), ("{", "\\{"), ("}", "\\}"), ("τ", "$\\tau$"), ("κ", "$\\kappa$"), ("<", "$<$")):
         text = text.replace(a, b)
     return text
 
@@ -323,6 +380,10 @@ def collect_tables(steps: Mapping[str, Step]) -> dict[str, tuple[Table | None, s
             tables[name] = (built.get(name), "rag")
     if "rag_ksweep" in steps:
         tables["rag_k_sweep"] = (build_k_sweep_table(steps["rag_ksweep"].results_dir), "rag_ksweep")
+    if "human_audit" in steps:
+        built = build_audit_tables(steps["human_audit"].results_dir)
+        for name in ("audit_labels", "audit_labels_by_stratum", "audit_agreement", "audit_vs_auto"):
+            tables[name] = (built.get(name), "human_audit")
     return tables
 
 

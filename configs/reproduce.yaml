@@ -67,3 +67,12 @@ steps:
     mock_args: ["--mock", "--k", "1", "3", "5", "10", "--no-nli", "--override", "eval.output_dir={results_dir}",
                 "audit_sample_size=0"]
     mock_results_dir: "{mock_output_dir}/runs/eval_rag_ksweep"
+
+  human_audit:
+    title: "Chấm tay 100 mẫu ảo giác: tỉ lệ nhãn, độ đồng thuận, đối chiếu chỉ số tự động"
+    task: "T081 (Hà Huy Hưng)"
+    script: "scripts/summarize_audit.py"   # đọc data/annotations/ (tệp đã chấm) + outputs/hallucination_audit_100.jsonl
+    args: ["summarize", "--output-dir", "{results_dir}"]
+    results_dir: "outputs/audit_summary"
+    mock_args: ["summarize", "--mock", "--output-dir", "{results_dir}"]
+    mock_results_dir: "{mock_output_dir}/runs/audit_summary"

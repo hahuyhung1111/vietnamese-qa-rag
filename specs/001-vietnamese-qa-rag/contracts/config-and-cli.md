@@ -50,11 +50,13 @@ Mọi script huấn luyện và đánh giá nhận tối thiểu `--config <path
   - `python scripts/build_qlora_data.py --config configs/generation_qlora.yaml` -> sinh `data/processed/qlora_train.jsonl` và `qlora_val.jsonl` từ tập train sạch.
   - `python scripts/train_qlora.py --config configs/generation_qlora.yaml` -> tinh chỉnh QLoRA 4-bit NF4 trên 1 GPU 15 GB VRAM, lưu LoRA adapter vào `checkpoints/qlora/`.
   - `python scripts/eval_rag.py --config configs/generation_qlora.yaml` -> đánh giá zero-shot LLM, QLoRA LLM và Extractive RAG baseline; xuất bảng `EM`/`F1`, `Answer Containment` (`Chứa đáp án`), `Citation Precision/Recall`, `False Answer/Abstention`, `NLI Faithfulness`, thời gian phản hồi trung bình (`latency_sec`) và `outputs/hallucination_audit_100.{jsonl,csv}`.
+  - `python scripts/summarize_audit.py prepare` -> tạo `data/annotations/audit_annotator{1,2}.csv` (100 và 30 mẫu, ẩn tên hệ thống) và `HUONG_DAN_CHAM.md` từ `audit.output_jsonl`; không ghi đè nếu thiếu `--force`.
+  - `python scripts/summarize_audit.py summarize [--partial] [--mock] [--output-dir outputs/audit_summary]` -> kiểm tra nhãn (thiếu, sai, trùng: mã thoát 1, trừ khi `--partial`), ghi `summary.json` (tỉ lệ nhãn theo hệ thống và tầng, Cohen's kappa, đối chiếu chỉ số tự động) và `disagreements.csv`.
   - `python scripts/run_demo.py --config configs/demo.yaml` -> khởi chạy giao diện web Chainlit (`--override share=true`: link công khai qua Cloudflare khi chạy trên Kaggle).
 - **Tích hợp toàn hệ thống (Phase 6)**:
   - `python scripts/reproduce_all.py` -> chạy tuần tự các kịch bản đánh giá và xuất toàn bộ bảng kết quả báo cáo cuối vào `outputs/final_tables/`.
     - Các bước, tham số và thư mục kết quả nằm trong `configs/reproduce.yaml`. Cờ: `--mock` (giả lập, ghi vào `outputs/final_tables_mock/`), `--steps <tên...>`, `--collect-only` (chỉ dựng bảng từ kết quả có sẵn, vd. chép từ Kaggle về), `--dry-run`. Mỗi bảng ghi ra `.csv`, `.md`, `.tex`; kèm `README.md` (trạng thái từng bước) và `manifest.json`. Mã thoát 1 nếu có bước lỗi.
-    - Bảng truy hồi chép `retrieval_table.{csv,md}` của `scripts/eval_retrieval.py`; bảng RAG đọc `summary.json` của `scripts/eval_rag.py`.
+    - Bảng truy hồi chép `retrieval_table.{csv,md}` của `scripts/eval_retrieval.py`; bảng RAG đọc `summary.json` của `scripts/eval_rag.py`; bảng chấm tay (`audit_*`) đọc `summary.json` của `scripts/summarize_audit.py summarize`.
     - `scripts/eval_qa.py` (T038) PHẢI nhận `--output-dir <thư mục>` (và `--mock`) rồi ghi `<thư mục>/summary.json` dạng `{"models": {"<tên run>": {"overall": {"em", "f1", "count"}, "has_ans": {...}, "no_ans": {...}, "null_threshold": τ}}}` (em/f1 trong [0, 1], cùng định dạng `evaluate_qa`).
 
 ---

@@ -377,11 +377,6 @@ def test_backend_from_config_reads_corpus_file(tmp_path):
     assert {c["domain"] for c in backend.corpus.values()} == {"wiki"} and backend.startup_notices == []
 
 
-def test_default_retriever_factory_rejects_modes_not_wired_yet():
-    with pytest.raises(NotImplementedError):
-        app.default_retriever_factory("dense", list(load_mock_corpus().values()))
-
-
 # ---------------------------------------------------------------- giao diện dạng chat
 def test_chat_turn_appends_question_and_reply():
     backend = _backend(clock=_clock(1.0, 3.0))

@@ -105,6 +105,7 @@ src/
 └── demo/                           # [TV3: Hà Huy Hưng]
     ├── __init__.py
     ├── app.py                      # DemoBackend (truy hồi + trả lời, không phụ thuộc giao diện) & bản Gradio dự phòng
+    ├── retrievers.py               # Dựng 4 cấp truy hồi US1 từ configs/retrieval.yaml, dùng chung cho demo và eval_rag.py
     ├── chainlit_view.py            # Định dạng tin nhắn, bước, thẻ nguồn cho Chainlit (T060)
     ├── chainlit_app.py             # Giao diện Chainlit: bước truy hồi/sinh, bấm [n] mở nguồn ở khung bên (T060)
     └── chainlit_ui/                # .chainlit/config.toml, bản dịch tiếng Việt, chainlit.md

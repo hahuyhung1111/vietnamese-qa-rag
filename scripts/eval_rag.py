@@ -24,6 +24,8 @@ Luồng:
    huấn luyện QLoRA.
 2. Truy hồi **một lần** mỗi câu ở k lớn nhất; ngữ cảnh ở mỗi mức k là k đoạn đầu. Mọi hệ thống nhận đúng cùng ngữ
    cảnh, nên chênh lệch giữa các hệ thống chỉ do bộ trả lời.
+   Bộ truy hồi dựng theo `configs/retrieval.yaml` của US1 (`build_retriever`); chỉ mục BM25/FAISS được lưu và dùng lại
+   ở các lần chạy sau (khảo sát k, chạy extractive sau T038) nên mọi lần chạy truy hồi trên cùng một chỉ mục.
 3. Mỗi hệ thống nạp một lần, chạy hết các mức k, rồi giải phóng GPU trước khi nạp hệ thống sau.
    `latency_sec` = thời gian truy hồi + thời gian trả lời của câu đó.
 4. Chấm bằng `src/evaluation/hallucination_metrics.py` theo từng k; độ trung thực NLI và 100 mẫu chấm tay chỉ ở k chính
@@ -65,6 +67,7 @@ from src.runtime import (  # noqa: E402
 )
 
 SYSTEMS = ("extractive", "zero_shot", "qlora")
+RETRIEVER_MODES = ("bm25", "dense", "hybrid", "rerank")
 FIXTURES = ROOT / "tests" / "fixtures"
 
 
@@ -317,14 +320,125 @@ def _fmt(metric: str, value: float | None) -> str:
 
 
 # ---------------------------------------------------------------- thành phần thật
-def build_retriever(mode: str, chunks: list[dict[str, Any]], retrieval_cfg: Mapping[str, Any]) -> Any:
-    """Bộ truy hồi của US1. Hiện mới nối BM25; các chế độ khác nối khi US1 có mô-đun."""
-    if mode == "bm25":
-        from src.retrieval.bm25 import BM25Retriever
+def _build_bm25(corpus: Mapping[str, Mapping[str, Any]], cfg: Mapping[str, Any], log: Callable[[str], None]) -> Any:
+    """BM25 theo khối `bm25`; nạp lại chỉ mục `index_path` nếu cùng tập đoạn và cùng tham số, nếu không thì dựng lại."""
+    from src.retrieval.bm25 import BM25Retriever
 
-        b = retrieval_cfg["bm25"]
-        return BM25Retriever(chunks, k1=b["k1"], b=b["b"], tokenizer_mode=b["tokenizer"])
-    raise NotImplementedError(f"Bộ truy hồi '{mode}' chưa được nối vào eval_rag.py (chờ US1)")
+    b = cfg["bm25"]
+    params = (float(b["k1"]), float(b["b"]), b["tokenizer"], bool(b.get("include_title", True)))
+    path = _resolve(b["index_path"]) if b.get("index_path") else None
+    if path is not None and path.is_file():
+        cached = BM25Retriever.load(path)
+        if set(cached.doc_ids) == set(corpus) and (cached.k1, cached.b, cached.tokenizer_mode, cached.include_title) == params:
+            log(f"[eval_rag] nạp chỉ mục BM25 {path}")
+            return cached
+        log(f"[eval_rag] chỉ mục BM25 {path} không khớp kho hoặc tham số hiện tại, lập chỉ mục lại")
+    retriever = BM25Retriever(
+        list(corpus.values()), k1=params[0], b=params[1], tokenizer_mode=params[2],
+        word_segmenter=b.get("word_segmenter", "auto"), vncorenlp_dir=b.get("vncorenlp_dir"), include_title=params[3],
+    )
+    if path is not None:
+        retriever.save(path)
+    return retriever
+
+
+def _dense_encoders(cfg: Mapping[str, Any]) -> tuple[Callable, Callable[[], Callable], Mapping[str, Any], float]:
+    """(mã hóa câu hỏi, hàm tạo bộ mã hóa đoạn, khối config giữ đường dẫn chỉ mục, mốc thời gian của mô hình).
+
+    Mốc thời gian là lần sửa mới nhất của checkpoint DPR (0 với bge-m3): chỉ mục cũ hơn mốc này được mã hóa bằng
+    mô hình trước khi huấn luyện lại, nên phải dựng lại dù tập đoạn vẫn khớp.
+    """
+    import src.retrieval.dense as dense_mod
+
+    d = cfg["dense"]
+    if d["mode"] == "zero_shot":
+        encode = dense_mod._build_sentence_transformer_encode_fn(
+            d["model_name"], max_len=int(d["max_len"]), batch_size=int(d["batch_size"]), fp16=bool(d["fp16"]))
+        return encode, lambda: encode, d, 0.0
+    if d["mode"] == "dpr":
+        p = cfg["dpr"]
+        ckpt_dir = _resolve(p["checkpoint_dir"])
+        model_time = max((f.stat().st_mtime for f in ckpt_dir.rglob("*") if f.is_file()), default=0.0)
+        layout = dense_mod.resolve_dpr_checkpoint_layout(
+            ckpt_dir, default_max_len=int(p["max_len"]), default_pooling=p["pooling"],
+            default_word_segment=bool(p["word_segment"]), default_word_segmenter=p.get("word_segmenter"))
+
+        def encoder(model_dir: Any) -> Callable:
+            return dense_mod._build_hf_encoder_fn(
+                model_dir, max_len=layout["max_len"], batch_size=int(d["batch_size"]), fp16=bool(d["fp16"]),
+                pooling=layout["pooling"], word_segment=layout["word_segment"], word_segmenter=layout["word_segmenter"])
+
+        query_encode = encoder(layout["query_dir"])
+        if layout["shared_encoder"]:
+            return query_encode, lambda: query_encode, p, model_time
+        return query_encode, lambda: encoder(layout["passage_dir"]), p, model_time
+    raise ValueError(f"dense.mode phải là 'zero_shot' hoặc 'dpr', nhận {d['mode']!r}")
+
+
+def _build_dense(corpus: Mapping[str, Mapping[str, Any]], cfg: Mapping[str, Any], log: Callable[[str], None]) -> Any:
+    """Dense (bge-m3 zero-shot hoặc DPR); nạp chỉ mục FAISS nếu cùng tập đoạn, nếu không thì mã hóa kho rồi lưu."""
+    from src.retrieval.dense import DenseRetriever
+
+    query_encode, passage_encoder, paths, model_time = _dense_encoders(cfg)
+    index_path, ids_path = _resolve(paths["index_path"]), _resolve(paths["ids_path"])
+    if index_path.is_file() and ids_path.is_file():
+        if index_path.stat().st_mtime < model_time:
+            log(f"[eval_rag] chỉ mục dense {index_path} cũ hơn checkpoint DPR, mã hóa lại")
+        elif set(json.loads(ids_path.read_text(encoding="utf-8"))) != set(corpus):
+            log(f"[eval_rag] chỉ mục dense {index_path} không khớp kho hiện tại, mã hóa lại")
+        else:
+            log(f"[eval_rag] nạp chỉ mục dense {index_path}")
+            return DenseRetriever.load_index(index_path, ids_path, query_encode_fn=query_encode)
+    retriever = DenseRetriever.from_chunks(
+        list(corpus.values()), query_encode_fn=query_encode, passage_encode_fn=passage_encoder(),
+        include_title=bool(cfg["dense"].get("include_title", True)))
+    try:
+        retriever.save_index(index_path, ids_path)
+    except ImportError:
+        log("[eval_rag] không có faiss, bỏ qua lưu chỉ mục dense")
+    return retriever
+
+
+def build_retriever(
+    mode: str,
+    corpus: Mapping[str, Mapping[str, Any]],
+    retrieval_cfg: Mapping[str, Any],
+    *,
+    log: Callable[[str], None] = print,
+) -> Any:
+    """Bộ truy hồi của US1 theo `configs/retrieval.yaml`, dựng trên kho `{chunk_id: CorpusChunk}`.
+
+    - `bm25`: Okapi BM25 (khối `bm25`).
+    - `dense`: bge-m3 zero-shot hoặc DPR đã huấn luyện tùy `dense.mode`.
+    - `hybrid`: Weighted RRF của BM25 và Dense (khối `hybrid`).
+    - `rerank`: Cross-Encoder bge-reranker-v2-m3 chấm lại ứng viên của Hybrid (khối `reranker`).
+
+    Chỉ mục BM25/FAISS lưu ở đường dẫn trong config và được dùng lại ở lần chạy sau (chạy chính, khảo sát k, chạy
+    extractive sau T038) khi tập đoạn khớp kho hiện tại, nên mọi lần chạy truy hồi trên cùng một chỉ mục.
+    """
+    if mode not in RETRIEVER_MODES:
+        raise ValueError(f"Bộ truy hồi phải thuộc {RETRIEVER_MODES}, nhận {mode!r}")
+    if mode == "bm25":
+        return _build_bm25(corpus, retrieval_cfg, log)
+    if mode == "dense":
+        return _build_dense(corpus, retrieval_cfg, log)
+
+    from src.retrieval.hybrid import HybridRRFRetriever
+
+    h = retrieval_cfg["hybrid"]
+    hybrid = HybridRRFRetriever(
+        _build_bm25(corpus, retrieval_cfg, log), _build_dense(corpus, retrieval_cfg, log),
+        k_rrf=int(h["k_rrf"]), w_bm25=float(h["w_bm25"]), w_dense=float(h["w_dense"]),
+        candidate_pool_k=int(h["candidate_pool_k"]))
+    if mode == "hybrid":
+        return hybrid
+
+    from src.retrieval.reranker import CrossEncoderReranker
+
+    r = retrieval_cfg["reranker"]
+    return CrossEncoderReranker(
+        hybrid, corpus, model_name=r["model_name"], candidate_pool_k=int(r["candidate_pool_k"]),
+        max_len=int(r["max_len"]), batch_size=int(r["batch_size"]), fp16=bool(r["fp16"]))
 
 
 def make_reader_factory(config: Mapping[str, Any]) -> Callable[[str], Any]:
@@ -359,7 +473,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--systems", nargs="+", choices=SYSTEMS, help="Mặc định eval.systems")
     parser.add_argument("--k", nargs="+", type=int, help="Các mức k, mặc định eval.k_values")
     parser.add_argument("--limit", type=int, help="Số câu tối đa mỗi miền (chọn có seed)")
-    parser.add_argument("--retriever", help="Mặc định eval.retriever_mode")
+    parser.add_argument("--retriever", choices=RETRIEVER_MODES, help="Mặc định eval.retriever_mode")
     parser.add_argument("--no-nli", action="store_true", help="Bỏ qua độ trung thực NLI")
     return parser.parse_args(argv)
 
@@ -390,7 +504,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         corpus = load_corpus(_resolve(ev["corpus_path"]))
         samples = load_eval_samples(ev["eval_paths"], corpus)
         check_no_training_overlap(samples, _resolve(config["qlora_data"]["train_path"]))
-        retriever = build_retriever(mode, list(corpus.values()), load_config(_resolve(ev["retrieval_config"])))
+        retriever = build_retriever(mode, corpus, load_config(_resolve(ev["retrieval_config"])))
         reader_factory = make_reader_factory(config)
         nli_scorer = hm.NLIScorer(config["nli_model"]) if ev.get("use_nli") and not args.no_nli else None
         audit_paths = {"audit_jsonl": _resolve(audit_cfg["output_jsonl"]), "audit_csv": _resolve(audit_cfg["output_csv"]),

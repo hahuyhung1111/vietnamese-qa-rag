@@ -291,6 +291,62 @@ def test_write_outputs(tmp_path):
     assert not (tmp_path / "audit.jsonl").exists()          # không có mẫu chấm tay thì không ghi
 
 
+def _write_run(out, faithfulness=0.77):
+    """Kết quả một lần chạy như trên Kaggle: có faithfulness NLI, câu law không có chuỗi đáp án."""
+    samples = _mock_samples()
+    rows = _run(systems=("zero_shot", "qlora"), k_values=(3,))
+    for r in rows:
+        if r["domain"] == "law":
+            r["answers"] = []
+    summary, audit, warnings = er.summarize(rows, samples, k_values=[3], main_k=3, latency_target_sec=15.0)
+    summary = {**summary, "k3/qlora/overall/faithfulness": faithfulness, "k3/qlora/law/faithfulness": 0.5}
+    er.write_outputs(out, rows, summary, audit, ["cảnh báo cũ"], audit_jsonl=out / "audit.jsonl",
+                     audit_csv=out / "audit.csv", audit_qids_path=out / "audit_qids.txt",
+                     extra={"mock": False, "systems": ["zero_shot", "qlora"], "k_values": [3], "main_k": 3})
+    return summary
+
+
+def test_resummarize_recomputes_metrics_from_saved_predictions(tmp_path):
+    old = _write_run(tmp_path)
+    preds = {p.name: p.read_bytes() for p in tmp_path.glob("predictions_*.jsonl")}
+    original = (tmp_path / "summary.json").read_text(encoding="utf-8")
+
+    assert er.main(["--resummarize", str(tmp_path)]) == 0
+
+    saved = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    m = saved["metrics"]
+    assert saved["resummarized"] is True and saved["main_k"] == 3 and "cảnh báo cũ" in saved["warnings"]
+    # law mock: câu có đáp án không có chuỗi đáp án; EM law chỉ còn câu không đáp án zalo_mock_004
+    assert "k3/qlora/law/answer_containment" not in m and "k3/qlora/law/f1_has_answer" not in m
+    assert m["k3/qlora/law/n_has_answer_text"] == 0 and m["k3/qlora/law/n_no_answer"] == 1
+    assert "k3/qlora/law/citation_precision" in m
+    # NLI không chạy lại: giữ nguyên điểm của lần chạy gốc
+    assert m["k3/qlora/overall/faithfulness"] == 0.77 and m["k3/qlora/law/faithfulness"] == 0.5
+    for key in ("k3/zero_shot/latency/mean_sec", "k3/retrieval/wiki/gold_in_context", "k3/qlora/wiki/em"):
+        assert m[key] == pytest.approx(old[key])
+    # bản gốc được giữ lại; predictions không đổi
+    assert (tmp_path / "summary_before_resummarize.json").read_text(encoding="utf-8") == original
+    assert {p.name: p.read_bytes() for p in tmp_path.glob("predictions_*.jsonl")} == preds
+    with (tmp_path / "summary_table.csv").open(encoding="utf-8-sig", newline="") as f:
+        law = next(r for r in csv.DictReader(f) if r["system"] == "qlora" and r["scope"] == "law")
+    assert law["answer_containment"] == "" and law["citation_precision"] != ""
+
+
+def test_resummarize_twice_keeps_first_backup(tmp_path):
+    _write_run(tmp_path)
+    original = (tmp_path / "summary.json").read_text(encoding="utf-8")
+    assert er.main(["--resummarize", str(tmp_path)]) == 0
+    assert er.main(["--resummarize", str(tmp_path)]) == 0
+    assert (tmp_path / "summary_before_resummarize.json").read_text(encoding="utf-8") == original
+
+
+def test_resummarize_missing_predictions_fails_clearly(tmp_path):
+    (tmp_path / "summary.json").write_text(json.dumps({"metrics": {}, "main_k": 5, "k_values": [5]}),
+                                           encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="predictions_"):
+        er.main(["--resummarize", str(tmp_path)])
+
+
 def test_cli_mock_end_to_end(tmp_path):
     out = tmp_path / "eval"
     splits_file = ROOT / "data" / "splits" / "audit_qids.txt"

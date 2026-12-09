@@ -21,8 +21,12 @@ Các chỉ số (tính riêng từng hệ thống, cho toàn tập và từng mi
   - `citation_precision`: tỉ lệ đoạn được trích có trong `positive_ids`, chỉ tính trên câu có trích dẫn.
   - `citation_recall`: tỉ lệ `positive_ids` được trích, tính trên mọi câu có đáp án (từ chối tính 0).
 - Câu không có đáp án: `false_answer_rate` (trả lời bừa).
+  - Câu có đáp án nhưng không có chuỗi đáp án chuẩn (Zalo Legal chỉ gán nhãn đoạn liên quan) không tính vào
+    `answer_containment`, `em*`, `f1*` (không xác định, không phải 0), vẫn tính vào từ chối nhầm và trích dẫn.
+    `n_has_answer_text` là số câu có chuỗi đáp án, tức mẫu số của ba chỉ số này.
 - Toàn tập:
-  - `em`, `f1` kiểu SQuAD 2.0: câu không có đáp án được 1 nếu từ chối, 0 nếu trả lời.
+  - `em`, `f1` kiểu SQuAD 2.0 (trên câu không đáp án và câu có chuỗi đáp án): câu không có đáp án được 1 nếu
+    từ chối, 0 nếu trả lời.
   - `invalid_citation_rate`: tỉ lệ câu có số `[n]` thô vượt số đoạn đưa vào (trước bước lọc).
   - `faithfulness`: chỉ có khi truyền bộ chấm; trung bình trên các câu trả lời (không tính câu từ chối).
 
@@ -347,9 +351,10 @@ def _score_record(rec: Mapping[str, Any], scorer: Scorer | None, patterns: Itera
         "faithfulness": None,
     }
     if has_answer:
-        out["containment"] = 0.0 if abstained else compute_answer_containment(answer, golds)
-        out["em"] = 0.0 if abstained else compute_exact_match(answer, golds)
-        out["f1"] = 0.0 if abstained else compute_f1(answer, golds)
+        if golds:  # Zalo Legal chỉ có nhãn đoạn liên quan, không có chuỗi đáp án: bỏ qua EM/F1/containment
+            out["containment"] = 0.0 if abstained else compute_answer_containment(answer, golds)
+            out["em"] = 0.0 if abstained else compute_exact_match(answer, golds)
+            out["f1"] = 0.0 if abstained else compute_f1(answer, golds)
         if positives:
             out["precision"], out["recall"] = compute_citation_precision_recall(cited, positives)
             out["has_citation"] = bool(cited)
@@ -366,12 +371,15 @@ def _score_record(rec: Mapping[str, Any], scorer: Scorer | None, patterns: Itera
 
 def _summarize(pairs: list[tuple[Mapping[str, Any], dict[str, Any]]]) -> dict[str, float]:
     has = [s for r, s in pairs if not r["is_impossible"]]
+    has_text = [s for s in has if "em" in s]  # câu có đáp án kèm chuỗi đáp án chuẩn
     no = [s for r, s in pairs if r["is_impossible"]]
-    m: dict[str, float] = {"n": len(pairs), "n_has_answer": len(has), "n_no_answer": len(no)}
+    m: dict[str, float] = {"n": len(pairs), "n_has_answer": len(has), "n_has_answer_text": len(has_text),
+                           "n_no_answer": len(no)}
+    if has_text:
+        m["answer_containment"] = mean(s["containment"] for s in has_text)
+        m["em_has_answer"] = mean(s["em"] for s in has_text)
+        m["f1_has_answer"] = mean(s["f1"] for s in has_text)
     if has:
-        m["answer_containment"] = mean(s["containment"] for s in has)
-        m["em_has_answer"] = mean(s["em"] for s in has)
-        m["f1_has_answer"] = mean(s["f1"] for s in has)
         m["false_abstention_rate"] = mean(float(s["abstained"]) for s in has)
         cited = [s for s in has if "recall" in s]
         if cited:
@@ -382,8 +390,10 @@ def _summarize(pairs: list[tuple[Mapping[str, Any], dict[str, Any]]]) -> dict[st
     if no:
         m["false_answer_rate"] = mean(float(not s["abstained"]) for s in no)
     all_scores = [s for _, s in pairs]
-    m["em"] = mean(s["em"] for s in all_scores)
-    m["f1"] = mean(s["f1"] for s in all_scores)
+    scored = [s for s in all_scores if "em" in s]
+    if scored:
+        m["em"] = mean(s["em"] for s in scored)
+        m["f1"] = mean(s["f1"] for s in scored)
     m["invalid_citation_rate"] = mean(float(s["invalid_citation"]) for s in all_scores)
     faith = [s["faithfulness"] for s in all_scores if not s["abstained"] and s["faithfulness"] is not None]
     if faith:
@@ -519,6 +529,7 @@ def audit_qids(samples: Iterable[Mapping[str, Any]]) -> list[str]:
 
 
 def write_audit_qids(path: str | Path, qids: Iterable[str]) -> None:
+    """Ghi tập qid chấm tay (sắp xếp, bỏ trùng) để các lần chạy sau đọc lại đúng 100 mẫu đó."""
     file_path = Path(path)
     file_path.parent.mkdir(parents=True, exist_ok=True)
     file_path.write_text("".join(f"{q}\n" for q in sorted(set(qids))), encoding="utf-8")

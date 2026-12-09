@@ -20,6 +20,9 @@ một phiên Kaggle, nên tách hai lần chạy, mỗi lần một phiên (note
     # khảo sát k trên 300 câu mỗi miền, không chốt mẫu chấm tay: khoảng 5 giờ
     python scripts/eval_rag.py --systems zero_shot qlora --k 1 3 5 10 --limit 300 --no-nli --override eval.output_dir=outputs/eval_rag_ksweep audit_sample_size=0
 
+    # Tính lại chỉ số từ predictions đã lưu (sau khi sửa cách chấm), không chạy lại mô hình, không cần GPU
+    python scripts/eval_rag.py --resummarize outputs/eval_rag
+
 Luồng:
 
 1. Nạp kho và tập đánh giá (`eval.eval_paths`), kiểm tra hợp đồng `EvaluationSample` và không trùng câu với dữ liệu
@@ -308,7 +311,16 @@ def write_outputs(
 
     payload = {**(extra or {}), "metrics": dict(summary), "warnings": list(warnings)}
     (out / "summary.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_summary_table(out, summary)
 
+    if audit:
+        hm.write_audit_files(audit, audit_jsonl, audit_csv)
+        if not Path(audit_qids_path).exists():  # lần đầu chốt tập chấm tay; các lần sau đọc lại tệp này
+            hm.write_audit_qids(audit_qids_path, hm.audit_qids(audit))
+
+
+def write_summary_table(out: Path, summary: Mapping[str, float]) -> None:
+    """`summary_table.csv`: mỗi dòng một (k, hệ thống, phạm vi), mỗi cột một chỉ số; chỉ số không có thì để trống."""
     table: dict[tuple[str, str, str], dict[str, float]] = {}
     for key, value in summary.items():
         k, system, scope, metric = key.split("/", 3)
@@ -320,10 +332,41 @@ def write_outputs(
         for (k, system, scope), row in sorted(table.items(), key=lambda kv: (int(kv[0][0]), kv[0][1], kv[0][2])):
             writer.writerow([k, system, scope, *[_fmt(m, row.get(m)) for m in metrics]])
 
-    if audit:
-        hm.write_audit_files(audit, audit_jsonl, audit_csv)
-        if not Path(audit_qids_path).exists():  # lần đầu chốt tập chấm tay; các lần sau đọc lại tệp này
-            hm.write_audit_qids(audit_qids_path, hm.audit_qids(audit))
+
+def resummarize(out_dir: str | Path, *, latency_target_sec: float) -> dict[str, Any]:
+    """Tính lại chỉ số từ `predictions_*.jsonl` đã lưu trong `out_dir`, không chạy lại mô hình.
+
+    Dùng khi sửa cách chấm sau một lần chạy GPU. Predictions không lưu văn bản đoạn nên ngữ cảnh được dựng lại từ
+    `context_ids` (chỉ có `id`, đủ cho kiểm tra trích dẫn); faithfulness NLI cần văn bản đoạn nên giữ nguyên điểm của
+    lần chạy gốc. Lần đầu chạy, `summary.json` gốc được chép sang `summary_before_resummarize.json`. Predictions và
+    tệp chấm tay không bị ghi lại.
+
+    Returns:
+        Nội dung `summary.json` mới (có thêm `"resummarized": true`).
+    """
+    out = Path(out_dir)
+    summary_path = out / "summary.json"
+    old = json.loads(summary_path.read_text(encoding="utf-8"))
+    pred_files = sorted(out.glob("predictions_*.jsonl"))
+    if not pred_files:
+        raise FileNotFoundError(f"Không có predictions_*.jsonl trong {out}")
+    rows = [{**r, "contexts": [{"id": cid} for cid in r["context_ids"]]} for p in pred_files for r in load_jsonl(p)]
+    k_values = sorted({int(r["k"]) for r in rows})
+    main_k = int(old.get("main_k", k_values[-1]))
+    first = rows[0]["system"]
+    samples = [{"qid": r["qid"]} for r in rows if r["system"] == first and int(r["k"]) == k_values[0]]
+    summary, _, warnings = summarize(rows, samples, k_values=k_values, main_k=main_k,
+                                     latency_target_sec=latency_target_sec)
+    summary = {**summary, **{k: v for k, v in old.get("metrics", {}).items() if k.endswith("/faithfulness")}}
+
+    backup = out / "summary_before_resummarize.json"
+    if not backup.exists():
+        backup.write_bytes(summary_path.read_bytes())
+    payload = {**{k: v for k, v in old.items() if k not in ("metrics", "warnings")}, "resummarized": True,
+               "metrics": summary, "warnings": list(dict.fromkeys([*old.get("warnings", []), *warnings]))}
+    summary_path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_summary_table(out, summary)
+    return payload
 
 
 def _fmt(metric: str, value: float | None) -> str:
@@ -368,6 +411,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--limit", type=int, help="Số câu tối đa mỗi miền (chọn có seed)")
     parser.add_argument("--retriever", choices=RETRIEVER_MODES, help="Mặc định eval.retriever_mode")
     parser.add_argument("--no-nli", action="store_true", help="Bỏ qua độ trung thực NLI")
+    parser.add_argument("--resummarize", metavar="DIR",
+                        help="Chỉ tính lại chỉ số từ predictions_*.jsonl đã lưu trong DIR (không chạy mô hình)")
     return parser.parse_args(argv)
 
 
@@ -375,6 +420,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     config = load_config(_resolve(args.config), args.override)
     ev, audit_cfg = config["eval"], config["audit"]
+    if args.resummarize:
+        out = _resolve(args.resummarize)
+        payload = resummarize(out, latency_target_sec=float(ev["latency_target_sec"]))
+        print(f"[eval_rag] đã tính lại {len(payload['metrics'])} chỉ số từ predictions trong {out}")
+        return 0
     seed = int(config["experiment"]["seed"])
     set_seed(seed)
     out_dir = _resolve(ev["output_dir"])

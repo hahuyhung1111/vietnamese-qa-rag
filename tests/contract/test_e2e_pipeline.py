@@ -206,12 +206,18 @@ def test_summary_metrics_match_oracle_expectation(retrieval_cfg):
     for k in (1, 3):
         k_rows = [r for r in rows if r["k"] == k and r["system"] == "qlora"]
         answerable = [r for r in k_rows if not r["is_impossible"]]
-        expected = np.mean([_contains_answer(r) for r in answerable])
+        # containment chỉ tính trên câu có chuỗi đáp án (zalo_mock_003 chỉ có nhãn đoạn, giống Zalo Legal thật);
+        # từ chối nhầm tính trên mọi câu có đáp án
+        with_text = [r for r in answerable if r["answers"]]
+        assert len(with_text) < len(answerable)
+        expected = np.mean([_contains_answer(r) for r in with_text])
+        abstain = np.mean([not _contains_answer(r) for r in answerable])
         for system in SYSTEMS:
             prefix = f"k{k}/{system}/overall"
             assert summary[f"{prefix}/false_answer_rate"] == 0.0           # không bao giờ trả lời câu vô nghiệm
             assert summary[f"{prefix}/answer_containment"] == pytest.approx(expected)
-            assert summary[f"{prefix}/false_abstention_rate"] == pytest.approx(1.0 - expected)
+            assert summary[f"{prefix}/n_has_answer_text"] == len(with_text)
+            assert summary[f"{prefix}/false_abstention_rate"] == pytest.approx(abstain)
             # chỉ bộ sinh mới viết `[9]` (một lần mỗi câu trả lời); extractive không sinh trích dẫn thô
             answered_rate = np.mean([not r["is_impossible"] and _contains_answer(r) for r in k_rows])
             invalid = 0.0 if system == "extractive" else answered_rate

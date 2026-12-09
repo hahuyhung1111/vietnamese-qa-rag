@@ -1,5 +1,5 @@
-"""Khởi chạy Chatbot Demo (T051): giao diện Chainlit `src/demo/chainlit_app.py` (mặc định, T060) hoặc bản Gradio
-`src/demo/app.py` (`--ui gradio`, dự phòng). Hai bản dùng chung phần xử lý `DemoBackend`.
+"""Khởi chạy Chatbot Demo (T051): giao diện Chainlit `src/demo/chainlit_app.py` (T060) trên phần xử lý
+`DemoBackend` của `src/demo/app.py`.
 
 Người sở hữu: Hà Huy Hưng
 
@@ -60,8 +60,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", default="configs/demo.yaml")
     parser.add_argument("--override", nargs="*", default=[], help="Ghi đè config, dạng a.b=value")
-    parser.add_argument("--ui", choices=("chainlit", "gradio"), default="chainlit",
-                        help="giao diện: chainlit (mặc định) hoặc gradio (bản cũ, dự phòng)")
     return parser.parse_args(argv)
 
 
@@ -89,23 +87,11 @@ def run_chainlit(config_path: Path, overrides: Sequence[str], config: dict) -> i
         return 0
 
 
-def run_gradio(config: dict) -> int:
-    from src.demo.app import build_ui, create_backend_from_config, launch_kwargs
-
-    backend = create_backend_from_config(config)
-    for notice in backend.startup_notices:
-        print("[demo]", notice)
-    build_ui(backend, config).launch(**launch_kwargs(config))
-    return 0
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     config_path = ROOT / args.config
     config = load_config(config_path, args.override)
     set_seed(int(config["experiment"]["seed"]))
-    if args.ui == "gradio":
-        return run_gradio(config)
     return run_chainlit(config_path, args.override, config)
 
 

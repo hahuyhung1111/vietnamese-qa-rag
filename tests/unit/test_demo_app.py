@@ -171,11 +171,6 @@ def test_small_talk_off_without_config():
     assert _backend().small_talk_reply("hi") is None
 
 
-def test_chat_reply_for_small_talk_is_just_the_reply():
-    result = _talk_backend().ask("hi")
-    assert app.format_chat_reply(result) == "Chào bạn! Hãy đặt một câu hỏi."
-
-
 def test_backend_from_config_reads_small_talk(tmp_path):
     cfg = load_config(CONFIG, [f"corpus_path={tmp_path / 'khong_co.jsonl'}", "use_mock_fallback=true"])
     backend = app.create_backend_from_config(cfg)
@@ -283,74 +278,6 @@ def test_reader_citing_unknown_chunk_is_rejected():
     assert result["error"] and result["cited_ids"] == []
 
 
-# ---------------------------------------------------------------- hiển thị
-def _result(**kw):
-    base = {
-        "question": "Q?", "answer": "Hà Nội [1].", "cited_ids": ["c1"], "latency_sec": 2.5, "notices": [],
-        "error": None, "status": "answer",
-        "settings": {"domain_filter": "all", "retriever_mode": "bm25", "reader_mode": "generative", "top_k": 2},
-        "contexts": [
-            {"id": "c1", "title": "Thủ đô", "text": "Hà Nội là thủ đô.", "domain": "wiki", "source": "viquad",
-             "rank": 1, "score": 3.14159, "cited": True},
-            {"id": "c2", "title": "Sông <Hồng>", "text": "<script>alert(1)</script> & nước", "domain": "law",
-             "source": "zalo", "rank": 2, "score": 1.0, "cited": False},
-        ],
-    }
-    base.update(kw)
-    return base
-
-
-def test_sources_html_shows_all_fields_and_marks_cited():
-    html = app.format_sources_html(_result())
-    for text in ("[1]", "[2]", "c1", "c2", "wiki", "law", "viquad", "zalo", "3.1416", "Hà Nội là thủ đô.", "Thủ đô"):
-        assert text in html
-    assert html.count("Được trích dẫn") == 1
-    assert html.index("Được trích dẫn") < html.index("c2")
-
-
-def test_sources_html_uses_theme_variables_and_left_border_for_cited():
-    # Không nền trắng hay chữ màu cứng: dùng biến CSS của Gradio để đọc được ở cả giao diện sáng và tối.
-    html = app.format_sources_html(_result())
-    assert "var(--background-fill-secondary)" in html and "var(--body-text-color)" in html
-    assert "#ffffff" not in html.lower() and "background:white" not in html
-    assert html.count("border-left:4px solid") == 1          # chỉ thẻ được trích
-
-
-def test_sources_html_escapes_text():
-    html = app.format_sources_html(_result())
-    assert "<script>" not in html and "&lt;script&gt;" in html and "Sông &lt;Hồng&gt;" in html
-
-
-def test_sources_html_empty():
-    assert "Không có đoạn" in app.format_sources_html(_result(contexts=[]))
-
-
-def test_chat_reply_shows_answer_and_latency_only():
-    reply = app.format_chat_reply(_result(notices=["bộ truy hồi 'bm25': dùng bản giả lập"]))
-    assert "Hà Nội [1]." in reply and "2.50 giây" in reply
-    assert "giả lập" not in reply and "vượt" not in reply
-    assert "vượt" in app.format_chat_reply(_result(latency_sec=16.2))
-
-
-def test_chat_reply_marks_refusal_and_error():
-    reply = app.format_chat_reply(_result(cited_ids=[], status="refusal",
-                                          answer="Không tìm thấy thông tin trong tài liệu."))
-    assert "từ chối" in reply.lower() and "giây" in reply
-    reply = app.format_chat_reply(_result(error="Lỗi X <b>", status="error"))
-    assert "Lỗi X" in reply and "<b>" not in reply
-
-
-def test_chat_reply_escapes_html_in_answer():
-    assert "<img" not in app.format_chat_reply(_result(answer="<img src=x onerror=alert(1)> [1]"))
-
-
-def test_tech_info_has_settings_latency_and_notices():
-    info = app.format_tech_info(_result(notices=["bộ truy hồi 'bm25': dùng bản giả lập"], error="Lỗi <X>"))
-    for text in ("bm25", "generative", "top_k", "2", "2.50", "'bm25': dùng bản giả lập", "Lỗi &lt;X&gt;"):
-        assert text in info
-    assert "&#x27;" not in info
-
-
 # ---------------------------------------------------------------- dựng từ config
 def test_backend_from_config_falls_back_to_mock_corpus(tmp_path):
     cfg = load_config(CONFIG, [f"corpus_path={tmp_path / 'khong_co.jsonl'}", "use_mock_fallback=true"])
@@ -377,56 +304,6 @@ def test_backend_from_config_reads_corpus_file(tmp_path):
     assert {c["domain"] for c in backend.corpus.values()} == {"wiki"} and backend.startup_notices == []
 
 
-# ---------------------------------------------------------------- giao diện dạng chat
-def test_chat_turn_appends_question_and_reply():
-    backend = _backend(clock=_clock(1.0, 3.0))
-    history, sources, info, banner, box = app.chat_turn(backend, QUESTION, [], "all", "bm25", "generative", 3)
-    assert [m["role"] for m in history] == ["user", "assistant"]
-    assert history[0]["content"] == QUESTION
-    assert "Sông Hồng" in history[1]["content"] and "2.00 giây" in history[1]["content"]
-    assert "Được trích dẫn" in sources and "bm25" in info and box == "" and banner == ""
-
-
-def test_chat_turn_keeps_previous_messages():
-    backend = _backend()
-    old = [{"role": "user", "content": "Câu cũ"}, {"role": "assistant", "content": "Trả lời cũ"}]
-    history, *_ = app.chat_turn(backend, QUESTION, old, "all", "bm25", "generative", 3)
-    assert history[:2] == old and len(history) == 4
-    assert old == [{"role": "user", "content": "Câu cũ"}, {"role": "assistant", "content": "Trả lời cũ"}]
-
-
-def test_chat_turn_empty_message_shows_reminder_bubble():
-    backend = _backend()
-    history, sources, info, banner, box = app.chat_turn(backend, "  ", [], "all", "bm25", "generative", 3)
-    assert history == [{"role": "assistant", "content": "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."}]
-    assert backend.retriever_factory.calls == []
-
-
-def test_chat_turn_puts_mock_notices_in_tech_info_not_in_reply():
-    backend = _backend(retriever_factory=_failing, use_mock_fallback=True)
-    history, _, info, banner, _ = app.chat_turn(backend, QUESTION, [], "all", "bm25", "generative", 3)
-    assert "giả lập" not in history[1]["content"] and "giả lập" in info
-    assert "giả lập" in banner and "bộ truy hồi 'bm25'" in banner
-
-
-def test_build_ui_is_a_chat_with_sidebar_and_tech_accordion():
-    gr = pytest.importorskip("gradio")
-    ui = app.build_ui(_backend(), load_config(CONFIG, ["use_mock_fallback=true"]))
-    blocks = list(ui.blocks.values())
-    assert isinstance(ui, gr.Blocks)
-    assert any(isinstance(b, gr.Chatbot) for b in blocks)
-    assert any(isinstance(b, gr.Sidebar) for b in blocks)
-    assert any(isinstance(b, gr.Accordion) and b.label == "Thông tin kỹ thuật" for b in blocks)
-
-
-def test_theme_is_soft_emerald_slate():
-    gr = pytest.importorskip("gradio")
-    theme = app.make_theme()
-    assert isinstance(theme, gr.themes.Soft)
-    kwargs = app.launch_kwargs(load_config(CONFIG))
-    assert kwargs["server_port"] == 7860 and kwargs["share"] is False
-
-
 # ---------------------------------------------------------------- dòng báo chế độ giả lập
 def test_result_lists_mock_components():
     assert _backend().ask(QUESTION, "all", "bm25", "generative", 3)["mock_components"] == []
@@ -441,62 +318,3 @@ def test_mock_corpus_is_listed(tmp_path):
                                              reader_factory=_reader_factory())
     assert backend.mock_components == ["kho tài liệu"]
     assert backend.ask(QUESTION, "all", "bm25", "generative", 3)["mock_components"] == ["kho tài liệu"]
-    assert "kho tài liệu" in app.initial_mock_banner(backend)
-
-
-def test_mock_banner_text():
-    assert app.format_mock_banner([]) == ""
-    banner = app.format_mock_banner(["kho tài liệu", "bộ trả lời 'generative'"])
-    assert "Chế độ giả lập" in banner and "kho tài liệu" in banner
-    assert "không phải của mô hình thật" in banner
-    # chỉ kho/retriever giả lập: câu trả lời vẫn của mô hình thật, không ghi câu trên
-    assert "không phải của mô hình thật" not in app.format_mock_banner(["bộ truy hồi 'bm25'"])
-
-
-def test_initial_banner_empty_without_mock():
-    assert app.initial_mock_banner(_backend()) == ""
-
-
-def test_build_ui_has_mock_banner_element():
-    gr = pytest.importorskip("gradio")
-    ui = app.build_ui(_backend(), load_config(CONFIG, ["use_mock_fallback=true"]))
-    assert any(getattr(b, "elem_id", None) == "mock-banner" for b in ui.blocks.values())
-
-
-# ---------------------------------------------------------------- bố cục, tiêu đề, màu sắc (T059)
-def test_header_html_has_title_subtitle_and_feature_badges():
-    header = app.format_header_html()
-    assert 'id="app-header"' not in header        # elem_id do gr.HTML gắn, hàm chỉ trả nội dung
-    assert "Chatbot hỏi đáp tiếng Việt" in header
-    for badge in ("Trích dẫn nguồn [n]", "Từ chối khi thiếu căn cứ", "Wiki · Luật · Giáo dục"):
-        assert badge in header
-    assert header.count('class="badge"') == len(app.HEADER_BADGES)
-
-
-def test_sources_html_starts_with_summary_counts():
-    html = app.format_sources_html(_result())
-    assert "2 đoạn truy hồi · 1 được trích dẫn" in html
-    assert html.index("2 đoạn truy hồi") < html.index("[1]")
-
-
-def test_sources_placeholder_before_first_question():
-    assert "Chưa có câu hỏi" in app.SOURCES_PLACEHOLDER
-    assert "#ffffff" not in app.SOURCES_PLACEHOLDER.lower()
-
-
-def test_ui_css_centers_page_and_styles_header_without_hardcoded_white_cards():
-    css = app.UI_CSS
-    for selector in ("max-width", "#app-header", "#sources-card", "#app-footer", ".badge"):
-        assert selector in css
-    assert "#ffffff" not in css.lower() and "background: white" not in css
-
-
-def test_build_ui_has_header_sources_card_footer_and_responsive_columns():
-    gr = pytest.importorskip("gradio")
-    ui = app.build_ui(_backend(), load_config(CONFIG, ["use_mock_fallback=true"]))
-    blocks = list(ui.blocks.values())
-    ids = {getattr(b, "elem_id", None) for b in blocks}
-    assert {"app-header", "sources-card", "app-footer", "sources-panel", "chat-input"} <= ids
-    columns = [b for b in blocks if isinstance(b, gr.Column)]
-    # độ rộng tối thiểu để màn hình hẹp tự xếp khung nguồn xuống dưới khung chat
-    assert len(columns) >= 2 and all((c.min_width or 0) >= 320 for c in columns)

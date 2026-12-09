@@ -96,6 +96,7 @@ audit:
   qids_path: "data/splits/audit_qids.txt"
   output_jsonl: "outputs/hallucination_audit_100.jsonl"
   output_csv: "outputs/hallucination_audit_100.csv"
+  annotation_dir: "data/annotations"   # tệp chấm của hai người (scripts/summarize_audit.py), commit vào repo
 
 prompt:
   # {refusal_text} được thay bằng prompt.refusal_text khi dựng prompt.

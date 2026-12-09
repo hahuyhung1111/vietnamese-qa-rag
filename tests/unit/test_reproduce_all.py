@@ -46,11 +46,12 @@ def _read_csv(path):
 # ---------------------------------------------------------------- config và các bước
 def test_config_lists_every_report_table_step():
     cfg = load_config(CONFIG)
-    assert set(cfg["steps"]) == {"retrieval", "retrieval_ablation", "extractive_qa", "rag", "rag_ksweep"}
+    assert set(cfg["steps"]) == {"retrieval", "retrieval_ablation", "extractive_qa", "rag", "rag_ksweep",
+                                 "human_audit"}
     for name, step in cfg["steps"].items():
         for key in ("title", "task", "script", "args", "results_dir", "mock_results_dir"):
             assert key in step, (name, key)
-    for name in ("rag", "rag_ksweep"):
+    for name in ("rag", "rag_ksweep", "human_audit"):
         assert (ROOT / cfg["steps"][name]["script"]).is_file()
 
 
@@ -184,9 +185,65 @@ def test_retrieval_tables_copy_duy_outputs(tmp_path):
     assert table.markdown_source == out / "retrieval_table.md"
 
 
+def _label_block(n, counts, n_answered, hall):
+    full = {lab: counts.get(lab, 0) for lab in ra.AUDIT_LABEL_COLUMNS}
+    return {"n": n, "counts": full, "rates": {k: v / n for k, v in full.items()}, "n_answered": n_answered,
+            "hallucination_rate_answered": hall}
+
+
+def _audit_summary(path, *, partial=False, mock=False):
+    zs = _label_block(4, {"grounded": 1, "extrinsic_hallucination": 2, "intrinsic_hallucination": 1}, 4, 0.75)
+    ql = _label_block(4, {"grounded": 2, "correct_abstention": 1, "false_abstention": 1}, 2, 0.0)
+    summary = {
+        "mock": mock, "partial": partial, "n_samples": 8, "n_labeled": 8 if not partial else 6,
+        "systems": ["zero_shot", "qlora"], "strata": ["wiki_has_answer", "law"],
+        "labels": {"zero_shot": zs, "qlora": ql},
+        "labels_by_stratum": {"zero_shot": {"wiki_has_answer": zs, "law": zs},
+                              "qlora": {"wiki_has_answer": ql, "law": ql}},
+        "agreement": {"n_pairs": 2, "observed": 0.5, "kappa": 1 / 3, "observed_coarse": 1.0, "kappa_coarse": 1.0},
+        "disagreements": [{"audit_id": "audit_001", "annotator1": "extrinsic_hallucination",
+                           "annotator2": "intrinsic_hallucination"}],
+        "auto_abstention": {"n": 8, "agreement": 0.875, "both": 1, "human_only": 1, "auto_only": 0, "neither": 6},
+        "faithfulness_by_label": {"grounded": {"n": 3, "mean": 0.6667}, "hallucination": {"n": 3, "mean": 0.2}},
+        "errors": ["Người 1: audit_003 chưa có nhãn"] if partial else [],
+    }
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "summary.json").write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
+
+
+def test_audit_tables_from_summary(tmp_path):
+    _audit_summary(tmp_path / "audit")
+    tables = ra.build_audit_tables(tmp_path / "audit")
+    assert set(tables) == {"audit_labels", "audit_labels_by_stratum", "audit_agreement", "audit_vs_auto"}
+
+    labels = {r["Hệ thống"]: r for r in tables["audit_labels"].rows}
+    assert labels["Qwen3-4B zero-shot"]["Ảo giác ngoại lai"] == pytest.approx(0.5)
+    assert labels["Qwen3-4B zero-shot"]["Ảo giác / câu đã trả lời"] == pytest.approx(0.75)
+    assert labels["Qwen3-4B + QLoRA"]["Số mẫu"] == 4
+    assert len(tables["audit_labels_by_stratum"].rows) == 4
+    assert {r["Tầng"] for r in tables["audit_labels_by_stratum"].rows} == {"Wiki có đáp án", "Luật"}
+
+    agreement = tables["audit_agreement"].rows
+    assert agreement[0]["Số cặp"] == 2 and agreement[0]["Cohen's κ"] == pytest.approx(1 / 3)
+    assert agreement[1]["Cohen's κ"] == pytest.approx(1.0)
+
+    auto = tables["audit_vs_auto"].rows
+    assert any(r["Giá trị"] == pytest.approx(0.875) for r in auto)
+    assert any(r["Giá trị"] == pytest.approx(0.2) and r["Số mẫu"] == 3 for r in auto)
+    notes = " ".join(tables["audit_labels"].notes)
+    assert "giả lập" not in notes and "CHƯA ĐỦ" not in notes and "người 1" in notes
+
+
+def test_audit_tables_flag_partial_and_mock(tmp_path):
+    _audit_summary(tmp_path / "audit", partial=True, mock=True)
+    notes = " ".join(ra.build_audit_tables(tmp_path / "audit")["audit_labels"].notes)
+    assert "giả lập" in notes and "6/8" in notes
+
+
 def test_missing_results_give_none(tmp_path):
     assert ra.build_extractive_qa_table(tmp_path / "khong_co") is None
     assert ra.build_rag_tables(tmp_path / "khong_co") == {}
+    assert ra.build_audit_tables(tmp_path / "khong_co") == {}
     assert ra.build_retrieval_table(tmp_path / "khong_co") is None
 
 
@@ -201,6 +258,7 @@ def test_write_table_csv_markdown_latex(tmp_path):
     assert "| Qwen3-4B + QLoRA | 0.712 |" in md and "| Extractive RAG | – |" in md
     tex = paths["tex"].read_text(encoding="utf-8")
     assert "\\toprule" in tex and "50\\% \\& k\\_1" in tex and "--" in tex
+    assert ra._tex_escape("Cohen's κ") == "Cohen's $\\kappa$"
 
 
 # ---------------------------------------------------------------- CLI
@@ -248,7 +306,7 @@ def test_unknown_step_is_rejected():
 
 
 def test_mock_end_to_end_runs_real_scripts(tmp_path):
-    code = ra.main(["--mock", "--steps", "extractive_qa", "rag", "rag_ksweep",
+    code = ra.main(["--mock", "--steps", "extractive_qa", "rag", "rag_ksweep", "human_audit",
                     "--override", f"mock_output_dir={tmp_path / 'final_mock'}"])
     assert code == 0
     final = tmp_path / "final_mock"
@@ -256,6 +314,7 @@ def test_mock_end_to_end_runs_real_scripts(tmp_path):
         "Extractive RAG", "Qwen3-4B zero-shot", "Qwen3-4B + QLoRA"}
     assert len(_read_csv(final / "rag_k_sweep.csv")) == 12
     assert len(_read_csv(final / "extractive_qa.csv")) == 1
+    assert len(_read_csv(final / "audit_labels.csv")) == 2 and len(_read_csv(final / "audit_agreement.csv")) == 2
     manifest = json.loads((final / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["mock"] is True and manifest["steps"]["extractive_qa"]["status"] in {"builtin", "ok"}
     assert "GIẢ LẬP" in (final / "README.md").read_text(encoding="utf-8")

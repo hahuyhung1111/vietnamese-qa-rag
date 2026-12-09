@@ -128,6 +128,7 @@ scripts/
 ├── build_qlora_data.py             # [TV3] Sinh tập dữ liệu huấn luyện QLoRA
 ├── train_qlora.py                  # [TV3] Huấn luyện QLoRA 4-bit trên 1 GPU T4
 ├── eval_rag.py                     # [TV3] Đánh giá RAG, ảo giác & xuất 100 mẫu chấm tay
+├── summarize_audit.py              # [TV3] Tạo tệp chấm tay & tổng hợp nhãn, Cohen's kappa
 ├── run_demo.py                     # [TV3] Khởi chạy Chatbot Demo (Chainlit)
 └── reproduce_all.py                # [Phase 6] Tái tạo toàn bộ bảng kết quả báo cáo cuối
 

@@ -17,7 +17,8 @@
 |---|---|---|
 | **Phase 1 & 2 (Setup + Foundational)** | Cả nhóm chốt chung trên `main` | `requirements.txt`, `pyproject.toml`, `.gitignore`, `data/splits/.gitkeep`, `docs/{attribution,ai-usage}.md`, `src/runtime.py`, `src/retrieval/base.py`, `tests/__init__.py`, `tests/mocks.py`, `tests/fixtures/*` |
 | **Phase 3 — `[US1]` (P1)** | **Nguyễn Bảo Duy (TV2)** | `configs/{corpus,retrieval}.yaml`, `data/splits/{wiki_*,law_*}.txt`, `src/retrieval/{tokenizers,chunker,corpus_builder,bm25,dense,dpr_trainer,hybrid,reranker,__init__}.py`, `src/evaluation/retrieval_metrics.py`, `scripts/{build_corpus,train_dpr,eval_retrieval}.py`, `tests/{contract/test_retrieval_contract,unit/test_retrieval_unit}.py` |
-| **Phase 4 — `[US2]` (P1)** | **Trần Trung Hiếu (TV1)** | `configs/{qa_xlmr,qa_phobert}.yaml`, `src/qa/{span_alignment,sliding_window,data_utils,postprocess,trainer,reader,__init__}.py`, `src/evaluation/qa_metrics.py`, `scripts/{train_qa,eval_qa}.py`, `tests/{contract/test_qa_contract,unit/test_qa_unit}.py` |
+| **Phase 4 — `[US2]` (P1), phần dữ liệu** | **Nguyễn Bảo Duy (TV2)** | `src/qa/{span_alignment,sliding_window,data_utils}.py`, `tests/unit/test_qa_data_unit.py` |
+| **Phase 4 — `[US2]` (P1), phần mô hình & đánh giá** | **Hà Huy Hưng (TV3)** | `configs/{qa_xlmr,qa_phobert}.yaml`, `src/qa/{postprocess,trainer,reader,__init__}.py`, `src/evaluation/qa_metrics.py`, `scripts/{train_qa,eval_qa}.py`, `tests/{contract/test_qa_contract,unit/test_qa_unit}.py` |
 | **Phase 5 — `[US3]` (P2)** | **Hà Huy Hưng (TV3)** | `configs/{generation_qlora,demo}.yaml`, `data/splits/audit_qids.txt`, `src/generation/{prompts,citation_parser,qlora_dataset,qlora_trainer,generator,__init__}.py`, `src/evaluation/hallucination_metrics.py`, `src/demo/app.py`, `scripts/{build_qlora_data,train_qlora,eval_rag,run_demo}.py`, `tests/{contract/test_generation_contract,unit/test_generation_unit}.py` |
 | **Phase 6 (Integration & Polish)** | Cả nhóm ghép nối sau khi merge US1–US3 | `tests/contract/test_e2e_pipeline.py`, `scripts/reproduce_all.py`, `docs/{attribution,ai-usage}.md`, `README.md` |
 
@@ -87,32 +88,37 @@
 
 ---
 
-## Phase 4: User Story 2 - Hỏi đáp trích xuất (Extractive QA) & Reader Baseline (Priority: P1 — Phụ trách: Trần Trung Hiếu)
+## Phase 4: User Story 2 - Hỏi đáp trích xuất (Extractive QA) & Reader Baseline (Priority: P1 — Phụ trách: Nguyễn Bảo Duy & Hà Huy Hưng)
 
-**Owner**: Trần Trung Hiếu (TV1)
+**Owner** (chia lại từ Trần Trung Hiếu ngày 2026-12-09):
+- **Nguyễn Bảo Duy (TV2), phần dữ liệu:** T027, T031, T032, T033 (căn chỉnh span sau tách từ, cửa sổ trượt, nạp và chia ViQuAD). Phần này dùng lại `src/retrieval/tokenizers.py` và `data/splits/wiki_val_titles.txt` của US1.
+- **Hà Huy Hưng (TV3), phần mô hình & đánh giá:** T026, T028, T029, T030, T034, T035, T036, T037, T038, T069 (cấu hình, EM/F1, hậu xử lý, huấn luyện, `ExtractiveReader`, CLI). `ExtractiveReader` cũng là baseline Extractive RAG trong `scripts/eval_rag.py` của US3.
+
+**Điểm giao giữa hai người:** T032 trả về mỗi feature gồm `input_ids`, `attention_mask`, `offset_mapping` (đặt `None` ở token ngoài vùng ngữ cảnh), `example_id`, `start_positions`, `end_positions`. T034 và T035 chỉ đọc các trường này, nên Hưng viết test bằng feature giả lập cùng lược đồ trước khi T032 xong.
 
 **Goal**: Chia tách dữ liệu UIT-ViQuAD 2.0 chống rò rỉ ngữ cảnh, tự cài đặt căn chỉnh offset span sau tách từ tiếng Việt, cửa sổ trượt có chồng lấp và hậu xử lý chọn span kèm ngưỡng `no-answer` kiểu SQuAD 2.0 cho `FacebookAI/xlm-roberta-base` và `vinai/phobert-base-v2`, tự cài `EM`/`F1` (HasAns/NoAns/Overall) và đóng gói qua `answer(question, contexts)` làm Extractive RAG cơ sở.
 
-**Independent Test**: Chạy `pytest tests/contract/test_qa_contract.py tests/unit/test_qa_unit.py` bằng `tests/mocks.py` và `tests/fixtures/mock_wiki_eval.jsonl`, sau đó chạy `scripts/train_qa.py` và `scripts/eval_qa.py` báo cáo đầy đủ `EM`/`F1` tách biệt 3 nhóm mà không phụ thuộc tiến độ của US1 hay US3.
+**Independent Test**: Chạy `pytest tests/contract/test_qa_contract.py tests/unit/test_qa_data_unit.py tests/unit/test_qa_unit.py` bằng `tests/mocks.py` và `tests/fixtures/mock_wiki_eval.jsonl`, sau đó chạy `scripts/train_qa.py` và `scripts/eval_qa.py` báo cáo đầy đủ `EM`/`F1` tách biệt 3 nhóm mà không phụ thuộc tiến độ của US1 hay US3.
 
 ### Tests cho User Story 2 (Viết trước, đảm bảo FAIL trước khi cài đặt) ⚠️
 
-- [ ] T026 [P] [US2] [Trần Trung Hiếu] Viết kiểm thử hợp đồng cho hàm `answer(question, contexts)` của Extractive Reader trên dữ liệu giả lập (kiểm tra câu có đáp án, câu không có đáp án trả `cited_ids=[]`, `contexts` rỗng và câu hỏi rỗng) trong `tests/contract/test_qa_contract.py`
-- [ ] T027 [P] [US2] [Trần Trung Hiếu] Viết kiểm thử đơn vị cho thuật toán căn chỉnh offset span sau tách từ tiếng Việt, cửa sổ trượt (`max_len`/`stride`), hậu xử lý chọn span + ngưỡng `no-answer` SQuAD 2.0 và các hàm `EM`/`F1` tự cài đặt trong `tests/unit/test_qa_unit.py`
+- [ ] T026 [P] [US2] [Hà Huy Hưng] Viết kiểm thử hợp đồng cho hàm `answer(question, contexts)` của Extractive Reader trên dữ liệu giả lập (kiểm tra câu có đáp án, câu không có đáp án trả `cited_ids=[]`, `contexts` rỗng và câu hỏi rỗng) trong `tests/contract/test_qa_contract.py`
+- [ ] T027 [P] [US2] [Nguyễn Bảo Duy] Viết kiểm thử đơn vị cho thuật toán căn chỉnh offset span sau tách từ tiếng Việt, cửa sổ trượt (`max_len`/`stride`, nhãn `(0, 0)` khi đáp án ngoài cửa sổ, đủ 6 trường feature ở điểm giao) và bộ nạp ViQuAD chống rò rỉ (Val nội bộ không trùng bài viết với Train) trong `tests/unit/test_qa_data_unit.py`
+- [ ] T069 [P] [US2] [Hà Huy Hưng] Viết kiểm thử đơn vị cho hậu xử lý chọn span + ngưỡng `no-answer` SQuAD 2.0 (dùng feature giả lập theo lược đồ của T032) và các hàm `EM`/`F1` tự cài đặt trong `tests/unit/test_qa_unit.py`
 
 ### Implementation cho User Story 2
 
-- [ ] T028 [P] [US2] [Trần Trung Hiếu] Tạo cấu hình huấn luyện và suy luận cho mô hình baseline đa ngôn ngữ `FacebookAI/xlm-roberta-base` (`word_segment: false`, `max_len: 384`, `stride: 128`) trong `configs/qa_xlmr.yaml`
-- [ ] T029 [P] [US2] [Trần Trung Hiếu] Tạo cấu hình huấn luyện và suy luận cho mô hình chính `vinai/phobert-base-v2` (`word_segment: true`, `max_len: 256`, `stride: 64`) trong `configs/qa_phobert.yaml`
-- [ ] T030 [P] [US2] [Trần Trung Hiếu] Tự cài đặt từ đầu hàm chuẩn hóa đáp án tiếng Việt (`normalize_vietnamese_answer`), `compute_exact_match`, `compute_f1` và `evaluate_qa` báo cáo riêng `overall`, `has_ans`, `no_ans` kèm docstring công thức toán học trong `src/evaluation/qa_metrics.py`
-- [ ] T031 [P] [US2] [Trần Trung Hiếu] Tự cài đặt thuật toán căn chỉnh vị trí đáp án hai chiều `raw_char <-> segmented_char <-> PhoBERT BPE subword` sau khi tách từ tiếng Việt (xử lý dấu nối `_`, khoảng trắng quanh dấu câu và ghi nhận mẫu lệch ranh giới) kèm docstring giải thích thuật toán trong `src/qa/span_alignment.py`
-- [ ] T032 [US2] [Trần Trung Hiếu] Tự cài đặt cơ chế cửa sổ trượt có chồng lấp (`max_len`, `stride`) cho đoạn văn dài (tạo mặt nạ vùng ngữ cảnh, gán nhãn `(0, 0)` tại token gốc khi đáp án nằm ngoài cửa sổ hoặc `is_impossible=True`) kèm docstring giải thích mặt nạ & chiều tensor trong `src/qa/sliding_window.py`
-- [ ] T033 [US2] [Trần Trung Hiếu] Cài đặt bộ nạp và chia tách UIT-ViQuAD 2.0 chống rò rỉ (giữ nguyên `validation` gốc làm Test cuối; Val nội bộ **đọc từ** `data/splits/wiki_val_titles.txt` do T017 tạo, không tự chia ghi ra đĩa, kèm `assert` không trùng bài viết; nếu cần làm trước T017 thì dùng thuật toán tất định y hệt `sorted(set(titles))` + `random.Random(seed).shuffle` trong bộ nhớ với cùng `seed=42`) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `EvaluationSample.qid`, `EvaluationSample.question`, `EvaluationSample.answers`, `EvaluationSample.positive_ids`, `EvaluationSample.is_impossible`, `EvaluationSample.domain` trong `src/qa/data_utils.py`
-- [ ] T034 [US2] [Trần Trung Hiếu] Tự cài đặt bộ hậu xử lý tổ hợp `start_logits`/`end_logits` qua các cửa sổ trượt, lọc độ dài span hợp lệ `max_answer_len`, tính độ chênh điểm null $\Delta = s_{\text{null}}^{\min} - s_{\text{best}}$, hàm dò ngưỡng `no_answer_threshold` ($\tau_{\text{null}}$) duy nhất trên tập Val nội bộ và khôi phục chuỗi văn bản gốc kèm docstring công thức trong `src/qa/postprocess.py`
-- [ ] T035 [US2] [Trần Trung Hiếu] Cài đặt vòng lặp huấn luyện và thẩm định mô hình đọc hiểu trích xuất cho cả `FacebookAI/xlm-roberta-base` và `vinai/phobert-base-v2` (`fp16` trên 1 GPU T4 15 GB, cố định seed, log `wandb`, lưu checkpoint tốt nhất) trong `src/qa/trainer.py`
-- [ ] T036 [US2] [Trần Trung Hiếu] Cài đặt lớp `ExtractiveReader` và hàm giao diện `answer(question: str, contexts: list[dict]) -> dict` (chọn đoạn trích có điểm ròng vượt ngưỡng cao nhất trên danh sách `contexts` hoặc từ chối kèm `cited_ids=[]`) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `GroundedAnswer.answer`, `GroundedAnswer.cited_ids` trong `src/qa/reader.py` và xuất giao diện trong `src/qa/__init__.py`
-- [ ] T037 [P] [US2] [Trần Trung Hiếu] Viết kịch bản CLI huấn luyện mô hình đọc hiểu trích xuất và hiệu chỉnh ngưỡng `no-answer` trên tập thẩm định nội bộ trong `scripts/train_qa.py`
-- [ ] T038 [US2] [Trần Trung Hiếu] Viết kịch bản CLI đánh giá `EM`/`F1` (HasAns, NoAns, Overall), khảo sát ablation (tách từ, `max_len`/`stride`, ngưỡng từ chối) và chạy Extractive RAG cơ sở (hỗ trợ cả `Retriever` thật lẫn `MockRetriever`) trong `scripts/eval_qa.py`
+- [ ] T028 [P] [US2] [Hà Huy Hưng] Tạo cấu hình huấn luyện và suy luận cho mô hình baseline đa ngôn ngữ `FacebookAI/xlm-roberta-base` (`word_segment: false`, `max_len: 384`, `stride: 128`) trong `configs/qa_xlmr.yaml`
+- [ ] T029 [P] [US2] [Hà Huy Hưng] Tạo cấu hình huấn luyện và suy luận cho mô hình chính `vinai/phobert-base-v2` (`word_segment: true`, `max_len: 256`, `stride: 64`) trong `configs/qa_phobert.yaml`
+- [ ] T030 [P] [US2] [Hà Huy Hưng] Tự cài đặt từ đầu hàm chuẩn hóa đáp án tiếng Việt (`normalize_vietnamese_answer`), `compute_exact_match`, `compute_f1` và `evaluate_qa` báo cáo riêng `overall`, `has_ans`, `no_ans` kèm docstring công thức toán học trong `src/evaluation/qa_metrics.py`
+- [ ] T031 [P] [US2] [Nguyễn Bảo Duy] Tự cài đặt thuật toán căn chỉnh vị trí đáp án hai chiều `raw_char <-> segmented_char <-> PhoBERT BPE subword` sau khi tách từ tiếng Việt (xử lý dấu nối `_`, khoảng trắng quanh dấu câu và ghi nhận mẫu lệch ranh giới) kèm docstring giải thích thuật toán trong `src/qa/span_alignment.py`
+- [ ] T032 [US2] [Nguyễn Bảo Duy] Tự cài đặt cơ chế cửa sổ trượt có chồng lấp (`max_len`, `stride`) cho đoạn văn dài (tạo mặt nạ vùng ngữ cảnh, gán nhãn `(0, 0)` tại token gốc khi đáp án nằm ngoài cửa sổ hoặc `is_impossible=True`) kèm docstring giải thích mặt nạ & chiều tensor; đầu ra theo đúng 6 trường ở điểm giao để T034/T035 dùng trong `src/qa/sliding_window.py`
+- [ ] T033 [US2] [Nguyễn Bảo Duy] Cài đặt bộ nạp và chia tách UIT-ViQuAD 2.0 chống rò rỉ (giữ nguyên `validation` gốc làm Test cuối; Val nội bộ **đọc từ** `data/splits/wiki_val_titles.txt` do T017 tạo, không tự chia ghi ra đĩa, kèm `assert` không trùng bài viết; nếu cần làm trước T017 thì dùng thuật toán tất định y hệt `sorted(set(titles))` + `random.Random(seed).shuffle` trong bộ nhớ với cùng `seed=42`) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `EvaluationSample.qid`, `EvaluationSample.question`, `EvaluationSample.answers`, `EvaluationSample.positive_ids`, `EvaluationSample.is_impossible`, `EvaluationSample.domain` trong `src/qa/data_utils.py`
+- [ ] T034 [US2] [Hà Huy Hưng] Tự cài đặt bộ hậu xử lý tổ hợp `start_logits`/`end_logits` qua các cửa sổ trượt, lọc độ dài span hợp lệ `max_answer_len`, tính độ chênh điểm null $\Delta = s_{\text{null}}^{\min} - s_{\text{best}}$, hàm dò ngưỡng `no_answer_threshold` ($\tau_{\text{null}}$) duy nhất trên tập Val nội bộ và khôi phục chuỗi văn bản gốc kèm docstring công thức trong `src/qa/postprocess.py`
+- [ ] T035 [US2] [Hà Huy Hưng] Cài đặt vòng lặp huấn luyện và thẩm định mô hình đọc hiểu trích xuất cho cả `FacebookAI/xlm-roberta-base` và `vinai/phobert-base-v2` (`fp16` trên 1 GPU T4 15 GB, cố định seed, log `wandb`, lưu checkpoint tốt nhất) trong `src/qa/trainer.py`
+- [ ] T036 [US2] [Hà Huy Hưng] Cài đặt lớp `ExtractiveReader` và hàm giao diện `answer(question: str, contexts: list[dict]) -> dict` (chọn đoạn trích có điểm ròng vượt ngưỡng cao nhất trên danh sách `contexts` hoặc từ chối kèm `cited_ids=[]`) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `GroundedAnswer.answer`, `GroundedAnswer.cited_ids` trong `src/qa/reader.py` và xuất giao diện trong `src/qa/__init__.py`
+- [ ] T037 [P] [US2] [Hà Huy Hưng] Viết kịch bản CLI huấn luyện mô hình đọc hiểu trích xuất và hiệu chỉnh ngưỡng `no-answer` trên tập thẩm định nội bộ trong `scripts/train_qa.py`
+- [ ] T038 [US2] [Hà Huy Hưng] Viết kịch bản CLI đánh giá `EM`/`F1` (HasAns, NoAns, Overall), khảo sát ablation (tách từ, `max_len`/`stride`, ngưỡng từ chối) và chạy Extractive RAG cơ sở (hỗ trợ cả `Retriever` thật lẫn `MockRetriever`) trong `scripts/eval_qa.py`
 
 **Checkpoint**: User Story 2 (Extractive QA & Extractive RAG Reader Baseline) vận hành và kiểm định độc lập hoàn chỉnh.
 
@@ -170,7 +176,7 @@
 - **Foundational (Phase 2)**: Phụ thuộc hoàn tất Phase 1 — **CHẶN** toàn bộ Phase 3, 4, 5 cho tới khi `src/runtime.py`, `src/retrieval/base.py`, `tests/mocks.py` và `tests/fixtures/*` được merge lên nhánh chính (`T004`–`T009`).
 - **User Stories (Phase 3, 4, 5)**: Đều chỉ phụ thuộc hoàn tất Phase 2 và triển khai **song song 100% không xung đột Git** trên 3 nhánh riêng:
   - **US1 (`[US1]` — Nguyễn Bảo Duy)**: Không phụ thuộc US2 hay US3.
-  - **US2 (`[US2]` — Trần Trung Hiếu)**: Không phụ thuộc US1 hay US3 (dùng `MockRetriever` khi kiểm thử độc lập).
+  - **US2 (`[US2]` — Nguyễn Bảo Duy: dữ liệu; Hà Huy Hưng: mô hình & đánh giá)**: Không phụ thuộc US1 hay US3 (dùng `MockRetriever` khi kiểm thử độc lập). Bên trong US2: T034 theo lược đồ feature của T032; T035 cần T032 và T033 xong; T036 cần T034 và T035.
   - **US3 (`[US3]` — Hà Huy Hưng)**: Phát triển và kiểm thử độc lập qua `MockRetriever` & `MockExtractiveReader`; tại bước chạy đánh giá thật toàn cục (`eval_rag.py`) mới nạp checkpoint/chỉ mục thực tế của US1 và US2.
 - **Polish & Integration (Phase 6)**: Phụ thuộc hoàn tất và merge cả Phase 3, Phase 4, Phase 5 (`T052`–`T054`).
 
@@ -191,7 +197,8 @@
 ```text
 Sau khi Phase 2 merge vào main:
 ├── Nhánh feat/us1-retrieval (Nguyễn Bảo Duy):  T010..T025 (src/retrieval/*, retrieval_metrics.py)
-├── Nhánh feat/us2-extractive-qa (Trần Trung Hiếu): T026..T038 (src/qa/*, qa_metrics.py)
+├── Nhánh feat/us2-qa-data (Nguyễn Bảo Duy):    T027, T031..T033 (src/qa/{span_alignment,sliding_window,data_utils}.py)
+├── Nhánh feat/us2-qa-model (Hà Huy Hưng):     T026, T028..T030, T034..T038, T069 (src/qa/{postprocess,trainer,reader}.py, qa_metrics.py)
 └── Nhánh feat/us3-rag-demo (Hà Huy Hưng):      T039..T051 (src/generation/*, src/demo/*, hallucination_metrics.py)
 ```
 
@@ -204,12 +211,12 @@ Wave 3 (Các Retriever):      T018, T019, T021, T022 (song song sau T014/T017) &
 Wave 4 (Đánh giá):           T025
 ```
 
-### Parallel Waves trong User Story 2 (Trần Trung Hiếu)
+### Parallel Waves trong User Story 2 (Nguyễn Bảo Duy & Hà Huy Hưng)
 
 ```text
-Wave 1 (Song song khác tệp): T026, T027, T028, T029, T030, T031
-Wave 2 (Chuẩn bị dữ liệu):   T032 (sau T031), T033
-Wave 3 (Huấn luyện & Hậu xử lý): T034, T035 -> T036 -> T037 -> T038
+Wave 1 (Song song khác tệp): Duy: T027, T031   | Hưng: T026, T069, T028, T029, T030
+Wave 2 (Dữ liệu & Hậu xử lý): Duy: T032 (sau T031), T033 | Hưng: T034 (theo lược đồ feature của T032)
+Wave 3 (Huấn luyện & Reader): Hưng: T035 (sau T032, T033) -> T036 -> T037 -> T038
 ```
 
 ### Parallel Waves trong User Story 3 (Hà Huy Hưng)
@@ -244,6 +251,7 @@ Wave 3 (Đánh giá & Demo):    T048, T049, T050 -> T051
 - Toàn bộ 7 thành phần cốt lõi thuộc Nguyên tắc I của Hiến pháp (`bm25.py`, `hybrid.py`, `dpr_trainer.py`, `span_alignment.py`, `sliding_window.py`, `postprocess.py`, `qlora_dataset.py`, `retrieval_metrics.py`, `qa_metrics.py`) BẮT BUỘC tự cài đặt kèm docstring công thức toán học và giải thích mặt nạ/chiều tensor.
 - Tuyệt đối không commit dữ liệu dưới `data/` hoặc checkpoint/model weights lên Git, **trừ** các file danh sách ID nhỏ trong `data/splits/` (Nguyên tắc II, VI).
 - Mọi file `.py` trong `src/` (trừ `__init__.py` rỗng) PHẢI có docstring đầu file chứa dòng `Người sở hữu: <tên>` theo Nguyên tắc V của constitution.
+- Từ 2026-12-09, các tệp `src/qa/*` ghi `Người sở hữu` theo người làm task: `span_alignment.py`, `sliding_window.py`, `data_utils.py` là Nguyễn Bảo Duy; `postprocess.py`, `trainer.py`, `reader.py` và `src/evaluation/qa_metrics.py` là Hà Huy Hưng.
 
 
 ## Phase 7: Convergence

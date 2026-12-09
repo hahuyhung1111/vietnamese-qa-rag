@@ -10,6 +10,8 @@
 ## Vai trò
 
 ### TV1: Trần Trung Hiếu (Extractive QA, reader)
+> Từ 2026-12-09, phần Extractive QA được chia lại cho TV2 (dữ liệu) và TV3 (mô hình, đánh giá); chi tiết ở `specs/001-vietnamese-qa-rag/tasks.md`, Phase 4. Các mục dưới đây giữ làm mô tả phạm vi.
+
 - Xử lý UIT-ViQuAD 2.0: tách từ cho PhoBERT, **căn lại vị trí span** sau khi tách từ, chia train/val/test.
 - Fine-tune **PhoBERT** và **XLM-R** cho extractive QA, có xử lý câu hỏi không có đáp án theo kiểu SQuAD 2.0.
 - **Tự cài:** hậu xử lý chọn span (start/end logits, giới hạn độ dài), sliding window cho đoạn dài, hàm EM/F1.
@@ -22,12 +24,14 @@
 - Dense: chạy zero-shot với embedding đa ngôn ngữ có sẵn, sau đó **tự huấn luyện bi-encoder** bằng contrastive loss với in-batch negatives (kiểu DPR) trên ViQuAD train.
 - Thêm reranker cross-encoder (mở rộng).
 - Đánh giá Recall@k, MRR **theo từng miền**. Ablation: kích thước chunk, k, trọng số hybrid.
+- **Extractive QA, phần dữ liệu (nhận từ TV1):** tự cài căn lại vị trí span sau khi tách từ (`src/qa/span_alignment.py`), sliding window cho đoạn dài (`src/qa/sliding_window.py`), nạp và chia ViQuAD train/val/test (`src/qa/data_utils.py`).
 
 ### TV3: Hà Huy Hưng (LLM, LoRA, ảo giác, demo)
 - Chọn LLM mã nguồn mở cỡ 1.5B–7B hỗ trợ tiếng Việt. Thiết kế prompt có trích dẫn nguồn [1], [2] và cho phép từ chối khi không có thông tin.
 - **QLoRA fine-tune** trên dữ liệu dạng (ngữ cảnh truy hồi, câu hỏi, câu trả lời) sinh từ ViQuAD train, gồm cả mẫu cần từ chối.
 - **Đánh giá ảo giác:** tỉ lệ trả lời bừa câu không có đáp án, độ trung thực so với ngữ cảnh (LLM-as-judge hoặc NLI), kèm chấm tay 100 mẫu.
 - Chatbot demo bằng Chainlit (bản Gradio dự phòng), hiển thị câu trả lời kèm đoạn nguồn.
+- **Extractive QA, phần mô hình và đánh giá (nhận từ TV1):** fine-tune PhoBERT và XLM-R (`src/qa/trainer.py`), tự cài hậu xử lý chọn span và ngưỡng no-answer (`src/qa/postprocess.py`), hàm EM/F1 (`src/evaluation/qa_metrics.py`), reader trích xuất `answer` (`src/qa/reader.py`) làm baseline so với LLM sinh, ablation QA.
 
 ### Việc chung
 - **(Mở rộng, nếu kịp) Kho quy chế đào tạo ĐHQGHN cho demo:** nếu dùng để đánh giá thì mỗi người soạn khoảng 30 câu hỏi kèm điều khoản nguồn.

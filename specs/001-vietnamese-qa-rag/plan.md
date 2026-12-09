@@ -82,14 +82,14 @@ src/
 │   ├── dpr_trainer.py              # Tự cài vòng lặp Bi-encoder InfoNCE + BM25 hard negatives
 │   ├── hybrid.py                   # Tự cài Hybrid Reciprocal Rank Fusion (RRF)
 │   └── reranker.py                 # Cross-encoder reranker (BAAI/bge-reranker-v2-m3)
-├── qa/                             # [TV1: Trần Trung Hiếu]
+├── qa/                             # [TV2 + TV3, chia lại từ TV1 ngày 2026-12-09]
 │   ├── __init__.py
-│   ├── span_alignment.py           # Tự cài ánh xạ offset ký tự <-> từ tách <-> BPE PhoBERT
-│   ├── sliding_window.py           # Tự cài cửa sổ trượt (max_len, stride) & gán nhãn
-│   ├── data_utils.py               # Chia ViQuAD train theo title (90/10), test = val gốc
-│   ├── trainer.py                  # Huấn luyện XLM-RoBERTa-base & PhoBERT-base-v2 QA
-│   ├── postprocess.py              # Tự cài hậu xử lý start/end logits & ngưỡng SQuAD 2.0
-│   └── reader.py                   # Giao diện answer(question, contexts) -> GroundedAnswer
+│   ├── span_alignment.py           # [TV2] Tự cài ánh xạ offset ký tự <-> từ tách <-> BPE PhoBERT
+│   ├── sliding_window.py           # [TV2] Tự cài cửa sổ trượt (max_len, stride) & gán nhãn
+│   ├── data_utils.py               # [TV2] Chia ViQuAD train theo title (90/10), test = val gốc
+│   ├── trainer.py                  # [TV3] Huấn luyện XLM-RoBERTa-base & PhoBERT-base-v2 QA
+│   ├── postprocess.py              # [TV3] Tự cài hậu xử lý start/end logits & ngưỡng SQuAD 2.0
+│   └── reader.py                   # [TV3] Giao diện answer(question, contexts) -> GroundedAnswer
 ├── generation/                     # [TV3: Hà Huy Hưng]
 │   ├── __init__.py
 │   ├── prompts.py                  # Prompt tiếng Việt có [1], [2] & chỉ thị từ chối
@@ -100,7 +100,7 @@ src/
 ├── evaluation/                     # Tách 3 tệp theo thành viên để tránh xung đột Git
 │   ├── __init__.py
 │   ├── retrieval_metrics.py        # [TV2] Tự cài Recall@k, MRR@10 theo từng miền
-│   ├── qa_metrics.py               # [TV1] Tự cài normalize, EM, F1 (HasAns/NoAns/Overall)
+│   ├── qa_metrics.py               # [TV3] Tự cài normalize, EM, F1 (HasAns/NoAns/Overall)
 │   └── hallucination_metrics.py    # [TV3] Citation P/R, abstention, NLI Faithfulness & xuất 100 mẫu
 └── demo/                           # [TV3: Hà Huy Hưng]
     ├── __init__.py
@@ -112,8 +112,8 @@ src/
 configs/
 ├── corpus.yaml                     # Cấu hình chuẩn hóa dữ liệu & chunking (TV2)
 ├── retrieval.yaml                  # Cấu hình BM25, DPR, bge-m3, RRF, reranker (TV2)
-├── qa_xlmr.yaml                    # Cấu hình XLM-RoBERTa-base QA baseline (TV1)
-├── qa_phobert.yaml                 # Cấu hình PhoBERT-base-v2 QA chính (TV1)
+├── qa_xlmr.yaml                    # Cấu hình XLM-RoBERTa-base QA baseline (TV3)
+├── qa_phobert.yaml                 # Cấu hình PhoBERT-base-v2 QA chính (TV3)
 ├── generation_qlora.yaml           # Cấu hình Qwen3-4B QLoRA & đánh giá ảo giác (TV3)
 └── demo.yaml                       # Cấu hình Chatbot Demo (TV3)
 
@@ -122,8 +122,8 @@ scripts/
 ├── build_corpus.py                 # [TV2] Tạo corpus.jsonl, splits & kiểm định chống rò rỉ
 ├── train_dpr.py                    # [TV2] Huấn luyện Bi-encoder DPR
 ├── eval_retrieval.py               # [TV2] Đánh giá 4 cấp độ truy hồi & ablation chunk/k/RRF
-├── train_qa.py                     # [TV1] Huấn luyện XLM-R / PhoBERT QA & dò ngưỡng trên val
-├── eval_qa.py                      # [TV1] Đánh giá EM/F1 & Extractive RAG baseline
+├── train_qa.py                     # [TV3] Huấn luyện XLM-R / PhoBERT QA & dò ngưỡng trên val
+├── eval_qa.py                      # [TV3] Đánh giá EM/F1 & Extractive RAG baseline
 ├── build_qlora_data.py             # [TV3] Sinh tập dữ liệu huấn luyện QLoRA
 ├── train_qlora.py                  # [TV3] Huấn luyện QLoRA 4-bit trên 1 GPU T4
 ├── eval_rag.py                     # [TV3] Đánh giá RAG, ảo giác & xuất 100 mẫu chấm tay
@@ -141,12 +141,13 @@ tests/
 │   └── mock_law_eval.jsonl         # Mẫu đánh giá law chuẩn hợp đồng
 ├── contract/
 │   ├── test_retrieval_contract.py  # [TV2] Kiểm định hợp đồng Retriever & dữ liệu JSONL
-│   ├── test_qa_contract.py         # [TV1] Kiểm định hợp đồng Reader answer() & EM/F1
+│   ├── test_qa_contract.py         # [TV3] Kiểm định hợp đồng Reader answer() & EM/F1
 │   ├── test_generation_contract.py # [TV3] Kiểm định Generator answer(), lọc [n] & từ chối
 │   └── test_e2e_pipeline.py        # [Phase 6] Kiểm thử tích hợp toàn luồng US1 + US2 + US3
 └── unit/
     ├── test_retrieval_unit.py      # [TV2] Unit test BM25, RRF, Recall@k/MRR, anti-leakage
-    ├── test_qa_unit.py             # [TV1] Unit test span_alignment, sliding_window, SQuAD2 postprocess
+    ├── test_qa_data_unit.py        # [TV2] Unit test span_alignment, sliding_window, chia ViQuAD chống rò rỉ
+    ├── test_qa_unit.py             # [TV3] Unit test SQuAD2 postprocess, EM/F1
     └── test_generation_unit.py     # [TV3] Unit test citation_parser, qlora_dataset, hallucination_metrics
 ```
 

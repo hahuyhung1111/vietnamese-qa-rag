@@ -1,4 +1,30 @@
 <!--
+Sync Impact Report (2026-12-09 — v1.0.3 → v1.0.4)
+=================================================
+Version change: 1.0.3 → 1.0.4 (PATCH: đổi tên người sở hữu theo việc chia lại US2, không đổi
+nội dung nguyên tắc; cùng loại thay đổi với v1.0.1).
+
+Modified principles:
+  - V. Hiểu được và khai báo AI: danh sách "Người sở hữu":
+    src/qa/{span_alignment,sliding_window,data_utils}.py → Nguyễn Bảo Duy (TV2);
+    src/qa/{postprocess,trainer,reader}.py và qa_metrics.py → Hà Huy Hưng (TV3)
+    (trước đây toàn bộ src/qa/ và qa_metrics.py thuộc Trần Trung Hiếu, TV1).
+Added sections: không có
+Removed sections: không có
+
+Templates / tài liệu:
+  ✅ .specify/templates/{plan,spec,tasks}-template.md: không nhắc tên thành viên, không cần sửa
+  ✅ .claude/skills/speckit-*/SKILL.md: không nhắc tên thành viên, không cần sửa
+  ✅ specs/001-vietnamese-qa-rag/tasks.md: Phase 4 đã chia lại (thêm T069)
+  ✅ specs/001-vietnamese-qa-rag/plan.md: chú thích người phụ trách trong cây thư mục
+  ✅ docs/phan_cong.md: ghi chú chia lại ở TV1, thêm mục nhận việc ở TV2 và TV3
+  ⚠ README.md (bảng thành viên), docs/bai_bao_can_doc.md, docs/ai-usage.md: còn ghi vai
+     Extractive QA của TV1; sửa khi nhóm chốt vai mới của TV1
+  ⚠ docs/phan_cong.md: việc "TV1 ghép báo cáo LaTeX" và cột TV1 của kế hoạch tuần chưa đổi
+
+Deferred TODOs: giữ nguyên TODO(GROUP_NUMBER), TODO(INSTRUCTOR_ACCOUNTS).
+
+---- Báo cáo trước (2026-12-07 — v1.0.2 → v1.0.3) ----
 Sync Impact Report (2026-12-07 — v1.0.2 → v1.0.3)
 =================================================
 Version change: 1.0.2 → 1.0.3 (PATCH: đổi công cụ giao diện demo trong mục Sản phẩm nộp,
@@ -174,11 +200,12 @@ phổ biến, dễ bị MOSS/JPlag đánh dấu.
 
 - Mỗi file `.py` trong `src/` (trừ `__init__.py` rỗng) PHẢI có docstring đầu file chứa dòng
   `Người sở hữu: <tên>`, theo phân công trong `docs/phan_cong.md`:
-  - `src/qa/`: Trần Trung Hiếu (TV1)
+  - `src/qa/span_alignment.py`, `sliding_window.py`, `data_utils.py`: Nguyễn Bảo Duy (TV2)
+  - `src/qa/postprocess.py`, `trainer.py`, `reader.py`: Hà Huy Hưng (TV3)
   - `src/retrieval/`: Nguyễn Bảo Duy (TV2)
   - `src/generation/`, `src/demo/`: Hà Huy Hưng (TV3)
-  - `src/evaluation/`: người sở hữu metric tương ứng (`qa_metrics.py` EM/F1: Trần Trung
-    Hiếu; `retrieval_metrics.py` Recall@k, MRR: Nguyễn Bảo Duy;
+  - `src/evaluation/`: người sở hữu metric tương ứng (`qa_metrics.py` EM/F1: Hà Huy
+    Hưng; `retrieval_metrics.py` Recall@k, MRR: Nguyễn Bảo Duy;
     `hallucination_metrics.py` ảo giác: Hà Huy Hưng)
   - File dùng chung (`src/runtime.py`, `src/__init__.py`): người viết file, hiện là
     Nguyễn Bảo Duy
@@ -258,4 +285,4 @@ cho điểm tốt khi không vượt baseline nếu phân tích được nguyên
 - Rà soát tuân thủ: cuối mỗi tuần, khi review chéo, kiểm tra các dòng **Kiểm tra** của từng
   nguyên tắc.
 
-**Version**: 1.0.3 | **Ratified**: 2026-11-08 | **Last Amended**: 2026-12-07
+**Version**: 1.0.4 | **Ratified**: 2026-11-08 | **Last Amended**: 2026-12-09

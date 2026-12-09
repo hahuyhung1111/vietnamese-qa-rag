@@ -11,12 +11,14 @@ Chạy từ thư mục gốc repo:
     python scripts/eval_rag.py
     python scripts/eval_rag.py --systems zero_shot qlora --k 5 --limit 300      # chạy thử ít câu
 
-Thời gian GPU (T4, đo ở notebook 02 với k=3): zero-shot khoảng 6 giây/câu, QLoRA khoảng 2,6 giây/câu. Chạy đủ 4 mức k
-trên toàn tập test vượt một phiên Kaggle, nên tách hai lần:
+Thời gian GPU (T4, đo ở notebook 02 với k=3): zero-shot khoảng 6 giây/câu, QLoRA khoảng 2,6 giây/câu, tức khoảng 8 giây
+mỗi câu mỗi mức k cho hai hệ thống. Toàn tập test (4.578 câu) ở một mức k mất khoảng 10 giờ, sát giới hạn 12 giờ của
+một phiên Kaggle, nên tách hai lần chạy, mỗi lần một phiên (notebooks/04_eval_rag.ipynb):
 
-    python scripts/eval_rag.py --k 5                    # bảng chính + 100 mẫu chấm tay, toàn tập test
-    # khảo sát k trên 300 câu mỗi miền, không chốt mẫu chấm tay:
-    python scripts/eval_rag.py --k 1 3 5 10 --limit 300 --no-nli --override eval.output_dir=outputs/eval_rag_ksweep audit_sample_size=0
+    # bảng chính + 100 mẫu chấm tay: 500 câu mỗi miền, khoảng 2,5 giờ
+    python scripts/eval_rag.py --systems zero_shot qlora --k 5 --limit 500
+    # khảo sát k trên 300 câu mỗi miền, không chốt mẫu chấm tay: khoảng 5 giờ
+    python scripts/eval_rag.py --systems zero_shot qlora --k 1 3 5 10 --limit 300 --no-nli --override eval.output_dir=outputs/eval_rag_ksweep audit_sample_size=0
 
 Luồng:
 
@@ -24,6 +26,9 @@ Luồng:
    huấn luyện QLoRA.
 2. Truy hồi **một lần** mỗi câu ở k lớn nhất; ngữ cảnh ở mỗi mức k là k đoạn đầu. Mọi hệ thống nhận đúng cùng ngữ
    cảnh, nên chênh lệch giữa các hệ thống chỉ do bộ trả lời.
+   Bộ truy hồi dựng theo `configs/retrieval.yaml` của US1 (`src/demo/retrievers.py`, dùng chung với demo); chỉ mục
+   BM25/FAISS được lưu và dùng lại ở các lần chạy sau (khảo sát k, chạy extractive sau T038) nên mọi lần chạy truy
+   hồi trên cùng một chỉ mục.
 3. Mỗi hệ thống nạp một lần, chạy hết các mức k, rồi giải phóng GPU trước khi nạp hệ thống sau.
    `latency_sec` = thời gian truy hồi + thời gian trả lời của câu đó.
 4. Chấm bằng `src/evaluation/hallucination_metrics.py` theo từng k; độ trung thực NLI và 100 mẫu chấm tay chỉ ở k chính
@@ -42,6 +47,7 @@ import math
 import random
 import sys
 import time
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from statistics import mean
@@ -50,6 +56,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.demo.retrievers import RETRIEVER_MODES, build_retriever  # noqa: E402,F401  (dùng chung với demo)
 from src.evaluation import hallucination_metrics as hm  # noqa: E402
 from src.evaluation.retrieval_metrics import recall_at_k  # noqa: E402
 from src.retrieval.base import validate_retrieval_candidates  # noqa: E402
@@ -112,15 +119,25 @@ def limit_per_domain(samples: list[dict[str, Any]], n: int | None, seed: int) ->
     return [s for s in samples if s["qid"] in keep]
 
 
-def check_no_training_overlap(samples: Sequence[Mapping[str, Any]], train_path: str | Path) -> None:
-    """Báo lỗi nếu câu đánh giá nào có trong dữ liệu huấn luyện QLoRA (bỏ qua nếu chưa có tệp)."""
+def _question_key(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+
+
+def check_no_training_overlap(samples: Sequence[Mapping[str, Any]], train_path: str | Path) -> int | None:
+    """Báo lỗi nếu câu đánh giá nào có trong dữ liệu huấn luyện QLoRA; trả về số câu huấn luyện đã so.
+
+    So theo nội dung câu hỏi (NFC, bỏ hoa thường và khoảng trắng thừa), không theo `qid`: các tệp train và
+    validation của ViQuAD đánh mã câu cùng kiểu nên trùng mã không có nghĩa là trùng câu. Không có tệp: trả về
+    `None` (bỏ qua).
+    """
     path = Path(train_path)
     if not path.is_file():
-        return
-    train_qids = {r["qid"] for r in load_jsonl(path)}
-    overlap = sorted(train_qids & {s["qid"] for s in samples})
+        return None
+    train_questions = {_question_key(r["question"]) for r in load_jsonl(path)}
+    overlap = sorted(s["qid"] for s in samples if _question_key(s["question"]) in train_questions)
     if overlap:
-        raise ValueError(f"{len(overlap)} câu đánh giá có trong dữ liệu huấn luyện QLoRA, ví dụ {overlap[:5]}")
+        raise ValueError(f"{len(overlap)} câu đánh giá có trong dữ liệu huấn luyện QLoRA ({path}), ví dụ {overlap[:5]}")
+    return len(train_questions)
 
 
 # ---------------------------------------------------------------- chạy truy hồi và trả lời
@@ -317,16 +334,6 @@ def _fmt(metric: str, value: float | None) -> str:
 
 
 # ---------------------------------------------------------------- thành phần thật
-def build_retriever(mode: str, chunks: list[dict[str, Any]], retrieval_cfg: Mapping[str, Any]) -> Any:
-    """Bộ truy hồi của US1. Hiện mới nối BM25; các chế độ khác nối khi US1 có mô-đun."""
-    if mode == "bm25":
-        from src.retrieval.bm25 import BM25Retriever
-
-        b = retrieval_cfg["bm25"]
-        return BM25Retriever(chunks, k1=b["k1"], b=b["b"], tokenizer_mode=b["tokenizer"])
-    raise NotImplementedError(f"Bộ truy hồi '{mode}' chưa được nối vào eval_rag.py (chờ US1)")
-
-
 def make_reader_factory(config: Mapping[str, Any]) -> Callable[[str], Any]:
     def factory(system: str) -> Any:
         if system in ("zero_shot", "qlora"):
@@ -359,7 +366,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--systems", nargs="+", choices=SYSTEMS, help="Mặc định eval.systems")
     parser.add_argument("--k", nargs="+", type=int, help="Các mức k, mặc định eval.k_values")
     parser.add_argument("--limit", type=int, help="Số câu tối đa mỗi miền (chọn có seed)")
-    parser.add_argument("--retriever", help="Mặc định eval.retriever_mode")
+    parser.add_argument("--retriever", choices=RETRIEVER_MODES, help="Mặc định eval.retriever_mode")
     parser.add_argument("--no-nli", action="store_true", help="Bỏ qua độ trung thực NLI")
     return parser.parse_args(argv)
 
@@ -389,8 +396,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         corpus = load_corpus(_resolve(ev["corpus_path"]))
         samples = load_eval_samples(ev["eval_paths"], corpus)
-        check_no_training_overlap(samples, _resolve(config["qlora_data"]["train_path"]))
-        retriever = build_retriever(mode, list(corpus.values()), load_config(_resolve(ev["retrieval_config"])))
+        train_path = _resolve(config["qlora_data"]["train_path"])
+        n_train = check_no_training_overlap(samples, train_path)
+        if n_train is None:
+            warnings.append(f"Không có {train_path}: chưa kiểm tra trùng câu với dữ liệu huấn luyện QLoRA")
+        else:
+            print(f"[eval_rag] không câu đánh giá nào trùng {n_train} câu huấn luyện QLoRA ({train_path})")
+        retriever = build_retriever(mode, corpus, load_config(_resolve(ev["retrieval_config"])))
         reader_factory = make_reader_factory(config)
         nli_scorer = hm.NLIScorer(config["nli_model"]) if ev.get("use_nli") and not args.no_nli else None
         audit_paths = {"audit_jsonl": _resolve(audit_cfg["output_jsonl"]), "audit_csv": _resolve(audit_cfg["output_csv"]),

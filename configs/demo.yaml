@@ -1,4 +1,4 @@
-# Cấu hình Chatbot Demo (US3): giao diện Chainlit, bản Gradio dự phòng (scripts/run_demo.py --ui gradio).
+# Cấu hình Chatbot Demo (US3): giao diện Chainlit (scripts/run_demo.py).
 # Người sở hữu: Hà Huy Hưng
 # Chạy thử khi chưa có kho/retriever thật:
 #   python scripts/run_demo.py --config configs/demo.yaml --override use_mock_fallback=true
@@ -20,6 +20,7 @@ top_k: 5                            # giới hạn 1..10 trên giao diện
 top_k_max: 10
 
 corpus_path: "data/processed/corpus.jsonl"
+retrieval_config: "configs/retrieval.yaml"   # bộ truy hồi US1; miền wiki/law/edu dùng chỉ mục riêng (hậu tố _<miền>)
 generation_config: "configs/generation_qlora.yaml"
 use_lora_adapter: true              # false: chạy Qwen zero-shot
 adapter_dir: null                   # thư mục adapter LoRA; null = lora.adapter_dir trong generation_config

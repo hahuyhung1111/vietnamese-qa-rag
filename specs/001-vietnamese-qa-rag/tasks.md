@@ -19,7 +19,7 @@
 | **Phase 3 — `[US1]` (P1)** | **Nguyễn Bảo Duy (TV2)** | `configs/{corpus,retrieval}.yaml`, `data/splits/{wiki_*,law_*}.txt`, `src/retrieval/{tokenizers,chunker,corpus_builder,bm25,dense,dpr_trainer,hybrid,reranker,__init__}.py`, `src/evaluation/retrieval_metrics.py`, `scripts/{build_corpus,train_dpr,eval_retrieval}.py`, `tests/{contract/test_retrieval_contract,unit/test_retrieval_unit}.py` |
 | **Phase 4 — `[US2]` (P1), phần dữ liệu** | **Nguyễn Bảo Duy (TV2)** | `src/qa/{span_alignment,sliding_window,data_utils}.py`, `tests/unit/test_qa_data_unit.py` |
 | **Phase 4 — `[US2]` (P1), phần mô hình & đánh giá** | **Hà Huy Hưng (TV3)** | `configs/{qa_xlmr,qa_phobert}.yaml`, `src/qa/{postprocess,trainer,reader,__init__}.py`, `src/evaluation/qa_metrics.py`, `scripts/{train_qa,eval_qa}.py`, `tests/{contract/test_qa_contract,unit/test_qa_unit}.py` |
-| **Phase 5 — `[US3]` (P2)** | **Hà Huy Hưng (TV3)** | `configs/{generation_qlora,demo}.yaml`, `data/splits/audit_qids.txt`, `src/generation/{prompts,citation_parser,qlora_dataset,qlora_trainer,generator,__init__}.py`, `src/evaluation/hallucination_metrics.py`, `src/demo/app.py`, `scripts/{build_qlora_data,train_qlora,eval_rag,run_demo}.py`, `tests/{contract/test_generation_contract,unit/test_generation_unit}.py` |
+| **Phase 5 — `[US3]` (P2)** | **Hà Huy Hưng (TV3)** | `configs/{generation_qlora,demo}.yaml`, `data/splits/audit_qids.txt`, `data/annotations/`, `src/generation/{prompts,citation_parser,qlora_dataset,qlora_trainer,generator,__init__}.py`, `src/evaluation/hallucination_metrics.py`, `src/demo/app.py`, `scripts/{build_qlora_data,train_qlora,eval_rag,run_demo,summarize_audit}.py`, `tests/{contract/test_generation_contract,unit/test_generation_unit}.py` |
 | **Phase 6 (Integration & Polish)** | Cả nhóm ghép nối sau khi merge US1–US3 | `tests/contract/test_e2e_pipeline.py`, `scripts/reproduce_all.py`, `docs/{attribution,ai-usage}.md`, `README.md` |
 
 ---
@@ -92,9 +92,9 @@
 
 **Owner** (chia lại từ Trần Trung Hiếu ngày 2026-12-09):
 - **Nguyễn Bảo Duy (TV2), phần dữ liệu:** T027, T031, T032, T033 (căn chỉnh span sau tách từ, cửa sổ trượt, nạp và chia ViQuAD). Phần này dùng lại `src/retrieval/tokenizers.py` và `data/splits/wiki_val_titles.txt` của US1.
-- **Hà Huy Hưng (TV3), phần mô hình & đánh giá:** T026, T028, T029, T030, T034, T035, T036, T037, T038, T069 (cấu hình, EM/F1, hậu xử lý, huấn luyện, `ExtractiveReader`, CLI). `ExtractiveReader` cũng là baseline Extractive RAG trong `scripts/eval_rag.py` của US3.
+- **Hà Huy Hưng (TV3), phần mô hình & đánh giá:** T026, T028, T029, T030, T034, T035, T036, T037, T038, T075 (cấu hình, EM/F1, hậu xử lý, huấn luyện, `ExtractiveReader`, CLI). `ExtractiveReader` cũng là baseline Extractive RAG trong `scripts/eval_rag.py` của US3.
 
-**Điểm giao giữa hai người:** T032 trả về mỗi feature gồm `input_ids`, `attention_mask`, `offset_mapping` (đặt `None` ở token ngoài vùng ngữ cảnh), `example_id`, `start_positions`, `end_positions`. T034 và T035 chỉ đọc các trường này, nên Hưng viết test bằng feature giả lập cùng lược đồ trước khi T032 xong.
+**Điểm giao giữa hai người:** T032 trả về mỗi feature gồm `input_ids`, `attention_mask`, `offset_mapping` (tính theo ký tự của ngữ cảnh gốc chưa tách từ, đặt `None` ở token ngoài vùng ngữ cảnh), `example_id`, `start_positions`, `end_positions`. T034 và T035 chỉ đọc các trường này, nên Hưng viết test bằng feature giả lập cùng lược đồ trước khi T032 xong.
 
 **Goal**: Chia tách dữ liệu UIT-ViQuAD 2.0 chống rò rỉ ngữ cảnh, tự cài đặt căn chỉnh offset span sau tách từ tiếng Việt, cửa sổ trượt có chồng lấp và hậu xử lý chọn span kèm ngưỡng `no-answer` kiểu SQuAD 2.0 cho `FacebookAI/xlm-roberta-base` và `vinai/phobert-base-v2`, tự cài `EM`/`F1` (HasAns/NoAns/Overall) và đóng gói qua `answer(question, contexts)` làm Extractive RAG cơ sở.
 
@@ -102,23 +102,23 @@
 
 ### Tests cho User Story 2 (Viết trước, đảm bảo FAIL trước khi cài đặt) ⚠️
 
-- [ ] T026 [P] [US2] [Hà Huy Hưng] Viết kiểm thử hợp đồng cho hàm `answer(question, contexts)` của Extractive Reader trên dữ liệu giả lập (kiểm tra câu có đáp án, câu không có đáp án trả `cited_ids=[]`, `contexts` rỗng và câu hỏi rỗng) trong `tests/contract/test_qa_contract.py`
+- [X] T026 [P] [US2] [Hà Huy Hưng] Viết kiểm thử hợp đồng cho hàm `answer(question, contexts)` của Extractive Reader trên dữ liệu giả lập (kiểm tra câu có đáp án, câu không có đáp án trả `cited_ids=[]`, `contexts` rỗng và câu hỏi rỗng) trong `tests/contract/test_qa_contract.py`
 - [ ] T027 [P] [US2] [Nguyễn Bảo Duy] Viết kiểm thử đơn vị cho thuật toán căn chỉnh offset span sau tách từ tiếng Việt, cửa sổ trượt (`max_len`/`stride`, nhãn `(0, 0)` khi đáp án ngoài cửa sổ, đủ 6 trường feature ở điểm giao) và bộ nạp ViQuAD chống rò rỉ (Val nội bộ không trùng bài viết với Train) trong `tests/unit/test_qa_data_unit.py`
-- [ ] T069 [P] [US2] [Hà Huy Hưng] Viết kiểm thử đơn vị cho hậu xử lý chọn span + ngưỡng `no-answer` SQuAD 2.0 (dùng feature giả lập theo lược đồ của T032) và các hàm `EM`/`F1` tự cài đặt trong `tests/unit/test_qa_unit.py`
+- [X] T075 [P] [US2] [Hà Huy Hưng] Viết kiểm thử đơn vị cho hậu xử lý chọn span + ngưỡng `no-answer` SQuAD 2.0 (dùng feature giả lập theo lược đồ của T032) và các hàm `EM`/`F1` tự cài đặt trong `tests/unit/test_qa_unit.py`
 
 ### Implementation cho User Story 2
 
-- [ ] T028 [P] [US2] [Hà Huy Hưng] Tạo cấu hình huấn luyện và suy luận cho mô hình baseline đa ngôn ngữ `FacebookAI/xlm-roberta-base` (`word_segment: false`, `max_len: 384`, `stride: 128`) trong `configs/qa_xlmr.yaml`
-- [ ] T029 [P] [US2] [Hà Huy Hưng] Tạo cấu hình huấn luyện và suy luận cho mô hình chính `vinai/phobert-base-v2` (`word_segment: true`, `max_len: 256`, `stride: 64`) trong `configs/qa_phobert.yaml`
-- [ ] T030 [P] [US2] [Hà Huy Hưng] Tự cài đặt từ đầu hàm chuẩn hóa đáp án tiếng Việt (`normalize_vietnamese_answer`), `compute_exact_match`, `compute_f1` và `evaluate_qa` báo cáo riêng `overall`, `has_ans`, `no_ans` kèm docstring công thức toán học trong `src/evaluation/qa_metrics.py`
+- [X] T028 [P] [US2] [Hà Huy Hưng] Tạo cấu hình huấn luyện và suy luận cho mô hình baseline đa ngôn ngữ `FacebookAI/xlm-roberta-base` (`word_segment: false`, `max_len: 384`, `stride: 128`) trong `configs/qa_xlmr.yaml`
+- [X] T029 [P] [US2] [Hà Huy Hưng] Tạo cấu hình huấn luyện và suy luận cho mô hình chính `vinai/phobert-base-v2` (`word_segment: true`, `max_len: 256`, `stride: 64`) trong `configs/qa_phobert.yaml`
+- [X] T030 [P] [US2] [Hà Huy Hưng] Tự cài đặt từ đầu hàm chuẩn hóa đáp án tiếng Việt (`normalize_vietnamese_answer`), `compute_exact_match`, `compute_f1` và `evaluate_qa` báo cáo riêng `overall`, `has_ans`, `no_ans` kèm docstring công thức toán học trong `src/evaluation/qa_metrics.py`
 - [ ] T031 [P] [US2] [Nguyễn Bảo Duy] Tự cài đặt thuật toán căn chỉnh vị trí đáp án hai chiều `raw_char <-> segmented_char <-> PhoBERT BPE subword` sau khi tách từ tiếng Việt (xử lý dấu nối `_`, khoảng trắng quanh dấu câu và ghi nhận mẫu lệch ranh giới) kèm docstring giải thích thuật toán trong `src/qa/span_alignment.py`
 - [ ] T032 [US2] [Nguyễn Bảo Duy] Tự cài đặt cơ chế cửa sổ trượt có chồng lấp (`max_len`, `stride`) cho đoạn văn dài (tạo mặt nạ vùng ngữ cảnh, gán nhãn `(0, 0)` tại token gốc khi đáp án nằm ngoài cửa sổ hoặc `is_impossible=True`) kèm docstring giải thích mặt nạ & chiều tensor; đầu ra theo đúng 6 trường ở điểm giao để T034/T035 dùng trong `src/qa/sliding_window.py`
 - [ ] T033 [US2] [Nguyễn Bảo Duy] Cài đặt bộ nạp và chia tách UIT-ViQuAD 2.0 chống rò rỉ (giữ nguyên `validation` gốc làm Test cuối; Val nội bộ **đọc từ** `data/splits/wiki_val_titles.txt` do T017 tạo, không tự chia ghi ra đĩa, kèm `assert` không trùng bài viết; nếu cần làm trước T017 thì dùng thuật toán tất định y hệt `sorted(set(titles))` + `random.Random(seed).shuffle` trong bộ nhớ với cùng `seed=42`) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `EvaluationSample.qid`, `EvaluationSample.question`, `EvaluationSample.answers`, `EvaluationSample.positive_ids`, `EvaluationSample.is_impossible`, `EvaluationSample.domain` trong `src/qa/data_utils.py`
-- [ ] T034 [US2] [Hà Huy Hưng] Tự cài đặt bộ hậu xử lý tổ hợp `start_logits`/`end_logits` qua các cửa sổ trượt, lọc độ dài span hợp lệ `max_answer_len`, tính độ chênh điểm null $\Delta = s_{\text{null}}^{\min} - s_{\text{best}}$, hàm dò ngưỡng `no_answer_threshold` ($\tau_{\text{null}}$) duy nhất trên tập Val nội bộ và khôi phục chuỗi văn bản gốc kèm docstring công thức trong `src/qa/postprocess.py`
-- [ ] T035 [US2] [Hà Huy Hưng] Cài đặt vòng lặp huấn luyện và thẩm định mô hình đọc hiểu trích xuất cho cả `FacebookAI/xlm-roberta-base` và `vinai/phobert-base-v2` (`fp16` trên 1 GPU T4 15 GB, cố định seed, log `wandb`, lưu checkpoint tốt nhất) trong `src/qa/trainer.py`
-- [ ] T036 [US2] [Hà Huy Hưng] Cài đặt lớp `ExtractiveReader` và hàm giao diện `answer(question: str, contexts: list[dict]) -> dict` (chọn đoạn trích có điểm ròng vượt ngưỡng cao nhất trên danh sách `contexts` hoặc từ chối kèm `cited_ids=[]`) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `GroundedAnswer.answer`, `GroundedAnswer.cited_ids` trong `src/qa/reader.py` và xuất giao diện trong `src/qa/__init__.py`
+- [X] T034 [US2] [Hà Huy Hưng] Tự cài đặt bộ hậu xử lý tổ hợp `start_logits`/`end_logits` qua các cửa sổ trượt, lọc độ dài span hợp lệ `max_answer_len`, tính độ chênh điểm null $\Delta = s_{\text{null}}^{\min} - s_{\text{best}}$, hàm dò ngưỡng `no_answer_threshold` ($\tau_{\text{null}}$) duy nhất trên tập Val nội bộ và khôi phục chuỗi văn bản gốc kèm docstring công thức trong `src/qa/postprocess.py`
+- [X] T035 [US2] [Hà Huy Hưng] Cài đặt vòng lặp huấn luyện và thẩm định mô hình đọc hiểu trích xuất cho cả `FacebookAI/xlm-roberta-base` và `vinai/phobert-base-v2` (`fp16` trên 1 GPU T4 15 GB, cố định seed, log `wandb`, lưu checkpoint tốt nhất) trong `src/qa/trainer.py`
+- [X] T036 [US2] [Hà Huy Hưng] Cài đặt lớp `ExtractiveReader` và hàm giao diện `answer(question: str, contexts: list[dict]) -> dict` (chọn đoạn trích có điểm ròng vượt ngưỡng cao nhất trên danh sách `contexts` hoặc từ chối kèm `cited_ids=[]`) tuân thủ định nghĩa chuẩn tại `data-model.md` cho `GroundedAnswer.answer`, `GroundedAnswer.cited_ids` trong `src/qa/reader.py` và xuất giao diện trong `src/qa/__init__.py`
 - [ ] T037 [P] [US2] [Hà Huy Hưng] Viết kịch bản CLI huấn luyện mô hình đọc hiểu trích xuất và hiệu chỉnh ngưỡng `no-answer` trên tập thẩm định nội bộ trong `scripts/train_qa.py`
-- [ ] T038 [US2] [Hà Huy Hưng] Viết kịch bản CLI đánh giá `EM`/`F1` (HasAns, NoAns, Overall), khảo sát ablation (tách từ, `max_len`/`stride`, ngưỡng từ chối) và chạy Extractive RAG cơ sở (hỗ trợ cả `Retriever` thật lẫn `MockRetriever`) trong `scripts/eval_qa.py`
+- [ ] T038 [US2] [Hà Huy Hưng] Viết kịch bản CLI đánh giá `EM`/`F1` (HasAns, NoAns, Overall), khảo sát ablation (tách từ, `max_len`/`stride`, ngưỡng từ chối) và chạy Extractive RAG cơ sở (hỗ trợ cả `Retriever` thật lẫn `MockRetriever`) trong `scripts/eval_qa.py`; thêm `ExtractiveReader.from_pretrained` dựng `span_predictor` từ checkpoint (tokenizer + `sliding_window.py` + `postprocess.py`, đọc τ_null và tham số cửa sổ trượt từ `qa_meta.json` qua `src.qa.trainer.load_qa_meta`) và nối vào `scripts/eval_rag.py`, `src/demo/app.py` (hiện gọi `ExtractiveReader()` không tham số)
 
 **Checkpoint**: User Story 2 (Extractive QA & Extractive RAG Reader Baseline) vận hành và kiểm định độc lập hoàn chỉnh.
 
@@ -128,9 +128,9 @@
 
 **Owner**: Hà Huy Hưng (TV3)
 
-**Goal**: Xây dựng phân hệ sinh câu trả lời `answer(question, contexts)` dùng `Qwen/Qwen3-4B` (`enable_thinking=False`, 4-bit NF4), tự kiến tạo dữ liệu và tinh chỉnh QLoRA vừa trong 1 GPU Tesla T4 15 GB VRAM, hậu xử lý lọc `cited_ids` hợp lệ & nhận diện từ chối theo cụm ngữ nghĩa, đánh giá chất lượng + kiểm định ảo giác (`NLI` / `LLM-as-judge` + xuất 100 mẫu chấm tay) và xây dựng web Chatbot Demo bằng `Gradio`.
+**Goal**: Xây dựng phân hệ sinh câu trả lời `answer(question, contexts)` dùng `Qwen/Qwen3-4B` (`enable_thinking=False`, 4-bit NF4), tự kiến tạo dữ liệu và tinh chỉnh QLoRA vừa trong 1 GPU Tesla T4 15 GB VRAM, hậu xử lý lọc `cited_ids` hợp lệ & nhận diện từ chối theo cụm ngữ nghĩa, đánh giá chất lượng + kiểm định ảo giác (`NLI` / `LLM-as-judge` + xuất 100 mẫu chấm tay) và xây dựng web Chatbot Demo bằng `Chainlit`.
 
-**Independent Test**: Chạy `pytest tests/contract/test_generation_contract.py tests/unit/test_generation_unit.py` bằng `tests/mocks.py`, chạy thử pipeline QLoRA + bộ đo ảo giác trên mẫu nhỏ và mở giao diện `Gradio` ở chế độ `use_mock_fallback: true` trước khi ghép kho thật của US1 và baseline của US2.
+**Independent Test**: Chạy `pytest tests/contract/test_generation_contract.py tests/unit/test_generation_unit.py` bằng `tests/mocks.py`, chạy thử pipeline QLoRA + bộ đo ảo giác trên mẫu nhỏ và mở giao diện `Chainlit` ở chế độ `use_mock_fallback: true` trước khi ghép kho thật của US1 và baseline của US2.
 
 ### Tests cho User Story 3 (Viết trước, đảm bảo FAIL trước khi cài đặt) ⚠️
 
@@ -151,10 +151,12 @@
 - [X] T058 [US3] [Hà Huy Hưng] Cải thiện giao diện Chatbot Demo thành dạng chatbot RAG: `gr.Chatbot` lưu lịch sử hội thoại kèm ô nhập và nút Gửi ở đáy (Enter để gửi), đưa tùy chọn miền/bộ truy hồi/chế độ trả lời/`top_k` và nút Xóa hội thoại vào `gr.Sidebar`, theme `gr.themes.Soft(primary_hue="emerald", neutral_hue="slate")`, thẻ tài liệu nguồn dùng biến CSS của Gradio để đọc được ở chế độ tối và nhấn mạnh thẻ được trích dẫn bằng viền trái xanh lá, chuyển cảnh báo giả lập và thông tin kỹ thuật vào `gr.Accordion("Thông tin kỹ thuật")`, kèm một dòng báo "Chế độ giả lập" dễ thấy khi có thành phần chạy bằng `tests/mocks.py`, trong `src/demo/app.py`
 - [X] T059 [US3] [Hà Huy Hưng] Chỉnh bố cục, tiêu đề và màu sắc Chatbot Demo: khung tiêu đề nền xanh lá chuyển màu kèm mô tả và nhãn tính năng, giới hạn bề ngang trang và căn giữa, khung chat và khung tài liệu nguồn có độ rộng tối thiểu để màn hình hẹp tự xếp chồng, khung tài liệu nguồn có viền và dòng đếm số đoạn truy hồi/được trích dẫn, gợi ý khi chưa có câu hỏi, chân trang; màu các khung vẫn theo biến CSS của theme để đọc được ở chế độ tối, trong `src/demo/app.py`
 - [X] T060 [US3] [Hà Huy Hưng] Chuyển giao diện Chatbot Demo sang Chainlit (bản Gradio giữ làm dự phòng, `scripts/run_demo.py --ui gradio`): tách `DemoBackend.ask` thành `begin` (truy hồi) và `finish` (sinh câu trả lời) để hiện chỉ báo từng bước đúng lúc chạy; mỗi đoạn nguồn là thẻ `[n]` mở ở khung bên khi bấm `[n]` trong câu trả lời; tùy chọn miền/bộ truy hồi/chế độ trả lời/`top_k` trong bảng cài đặt; giao diện tiếng Việt (`src/demo/chainlit_ui/`); `share=true` mở link công khai qua Cloudflare khi chạy trên Kaggle; câu giao tiếp (chào, cảm ơn, hỏi chatbot là ai, mẫu trong `configs/demo.yaml`) được đáp ngay không qua truy hồi, câu hỏi kiến thức vẫn đi luồng RAG; trong `src/demo/chainlit_app.py`, `src/demo/chainlit_view.py`, `src/demo/app.py`, `scripts/run_demo.py`
+- [X] T076 [US3] [Hà Huy Hưng] Bỏ bản Gradio dự phòng của Chatbot Demo, chỉ giữ Chainlit: xóa phần hiển thị và giao diện Gradio trong `src/demo/app.py` (giữ `DemoBackend`, `create_backend_from_config`), bỏ `--ui gradio` trong `scripts/run_demo.py`, bỏ `gradio` khỏi `requirements.txt` và các test Gradio trong `tests/unit/test_demo_app.py`; đồng bộ README, `docs/attribution.md`, `docs/phan_cong.md`, `plan.md`, `quickstart.md`, `contracts/config-and-cli.md` và Hiến pháp (mục Sản phẩm nộp)
 - [X] T050 [P] [US3] [Hà Huy Hưng] Viết các kịch bản CLI kiến tạo dữ liệu huấn luyện và tinh chỉnh QLoRA 4-bit trên 1 GPU T4 trong `scripts/build_qlora_data.py` và `scripts/train_qlora.py`
 - [ ] T051 [US3] [Hà Huy Hưng] Viết kịch bản CLI đánh giá toàn diện RAG (đối chiếu zero-shot LLM, QLoRA LLM, Extractive RAG baseline, khảo sát số đoạn `k` và thống kê `latency_sec` trung bình kiểm chứng ngưỡng `< 15s`) kèm xuất 100 mẫu chấm tay trong `scripts/eval_rag.py` và kịch bản khởi chạy web demo trong `scripts/run_demo.py`
+- [X] T081 [US3] [Hà Huy Hưng] Viết kịch bản chấm tay 100 mẫu ảo giác `scripts/summarize_audit.py` (FR-012): `prepare` tạo tệp cho người 1 (100 mẫu) và người 2 (30 mẫu `double_annotated`) trong `data/annotations/` (ẩn tên hệ thống, `qid`, cờ có/không đáp án và nhãn máy; giữ đủ đoạn văn; không ghi đè tệp đã có) kèm `HUONG_DAN_CHAM.md`; `summarize` kiểm tra nhãn, tính tỉ lệ 5 nhãn `human_grounding_label` theo hệ thống và theo tầng, Cohen's kappa giữa hai người chấm (5 nhãn và 3 nhóm), đối chiếu với `auto_is_abstained` và `auto_faithfulness_score`, ghi `outputs/audit_summary/{summary.json,disagreements.csv}`; thêm bước `human_audit` vào `configs/reproduce.yaml` và 4 bảng `audit_*` vào `scripts/reproduce_all.py`; kiểm thử `tests/unit/test_summarize_audit.py`
 
-**Checkpoint**: User Story 3 (Generative RAG, QLoRA, Kiểm định Ảo giác & Gradio Demo) hoàn chỉnh và kiểm thử độc lập thành công.
+**Checkpoint**: User Story 3 (Generative RAG, QLoRA, Kiểm định Ảo giác & Chatbot Demo) hoàn chỉnh và kiểm thử độc lập thành công.
 
 ---
 
@@ -198,7 +200,7 @@
 Sau khi Phase 2 merge vào main:
 ├── Nhánh feat/us1-retrieval (Nguyễn Bảo Duy):  T010..T025 (src/retrieval/*, retrieval_metrics.py)
 ├── Nhánh feat/us2-qa-data (Nguyễn Bảo Duy):    T027, T031..T033 (src/qa/{span_alignment,sliding_window,data_utils}.py)
-├── Nhánh feat/us2-qa-model (Hà Huy Hưng):     T026, T028..T030, T034..T038, T069 (src/qa/{postprocess,trainer,reader}.py, qa_metrics.py)
+├── Nhánh feat/us2-qa-model (Hà Huy Hưng):     T026, T028..T030, T034..T038, T075 (src/qa/{postprocess,trainer,reader}.py, qa_metrics.py)
 └── Nhánh feat/us3-rag-demo (Hà Huy Hưng):      T039..T051 (src/generation/*, src/demo/*, hallucination_metrics.py)
 ```
 
@@ -214,7 +216,7 @@ Wave 4 (Đánh giá):           T025
 ### Parallel Waves trong User Story 2 (Nguyễn Bảo Duy & Hà Huy Hưng)
 
 ```text
-Wave 1 (Song song khác tệp): Duy: T027, T031   | Hưng: T026, T069, T028, T029, T030
+Wave 1 (Song song khác tệp): Duy: T027, T031   | Hưng: T026, T075, T028, T029, T030
 Wave 2 (Dữ liệu & Hậu xử lý): Duy: T032 (sau T031), T033 | Hưng: T034 (theo lược đồ feature của T032)
 Wave 3 (Huấn luyện & Reader): Hưng: T035 (sau T032, T033) -> T036 -> T037 -> T038
 ```

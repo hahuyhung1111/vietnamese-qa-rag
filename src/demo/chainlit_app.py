@@ -1,4 +1,4 @@
-"""Giao diện Chainlit của Chatbot Demo (T060), dùng chung `DemoBackend` với bản Gradio (`src/demo/app.py`).
+"""Giao diện Chainlit của Chatbot Demo (T060), dựa trên phần xử lý `DemoBackend` (`src/demo/app.py`).
 
 Người sở hữu: Hà Huy Hưng
 

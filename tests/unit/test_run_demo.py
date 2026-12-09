@@ -9,6 +9,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -45,9 +47,11 @@ def test_split_overrides_handles_empty_and_paths_with_spaces():
     assert rd.split_overrides(joined) == ["adapter_dir=/kaggle/input/my run/checkpoints/qlora", "share=true"]
 
 
-def test_parse_args_defaults_to_chainlit_with_gradio_fallback():
-    assert rd.parse_args([]).ui == "chainlit"
-    assert rd.parse_args(["--ui", "gradio", "--override", "share=true"]).ui == "gradio"
+def test_parse_args_has_no_gradio_option():
+    args = rd.parse_args(["--override", "share=true"])
+    assert args.override == ["share=true"] and not hasattr(args, "ui")
+    with pytest.raises(SystemExit):
+        rd.parse_args(["--ui", "gradio"])
 
 
 def test_vietnamese_translation_shipped_for_default_locale():

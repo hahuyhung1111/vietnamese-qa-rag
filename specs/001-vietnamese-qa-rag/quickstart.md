@@ -87,7 +87,7 @@ python scripts/eval_qa.py --config configs/qa_phobert.yaml
 ```
 **Kết quả kỳ vọng**: Bảng `EM` và `F1` phân tách 3 nhóm (`overall`, `has_ans`, `no_ans`), xác nhận ngưỡng `no-answer` chỉ dò trên `wiki_val.jsonl` trước khi báo cáo một lần trên `wiki_test.jsonl`.
 
-### User Story 3 — QLoRA RAG, Kiểm định Ảo giác & Gradio Demo (TV3: Hà Huy Hưng)
+### User Story 3 — QLoRA RAG, Kiểm định Ảo giác & Chatbot Demo (TV3: Hà Huy Hưng)
 ```bash
 # Bước 1: Tạo tập dữ liệu huấn luyện QLoRA có ngữ cảnh truy hồi và mẫu từ chối
 python scripts/build_qlora_data.py --config configs/generation_qlora.yaml
@@ -96,15 +96,18 @@ python scripts/build_qlora_data.py --config configs/generation_qlora.yaml
 python scripts/train_qlora.py --config configs/generation_qlora.yaml
 
 # Bước 3: Đánh giá RAG, độ chính xác trích dẫn, Faithfulness NLI và xuất 100 mẫu chấm tay
-python scripts/eval_rag.py --config configs/generation_qlora.yaml
+# (trên Kaggle: notebooks/04_eval_rag.ipynb, 500 câu mỗi miền, khoảng 3 giờ trên T4)
+python scripts/eval_rag.py --config configs/generation_qlora.yaml --systems zero_shot qlora --k 5 --limit 500
+python scripts/summarize_audit.py prepare     # tạo tệp chấm cho hai người trong data/annotations/
+python scripts/summarize_audit.py summarize   # sau khi chấm: tỉ lệ nhãn, Cohen's kappa, đối chiếu chỉ số tự động
 
-# Bước 4: Khởi chạy giao diện web Chatbot Demo bằng Gradio
+# Bước 4: Khởi chạy giao diện web Chatbot Demo bằng Chainlit
 python scripts/run_demo.py --config configs/demo.yaml
 ```
 **Kết quả kỳ vọng**:
 - Quá trình huấn luyện QLoRA hoàn tất trên 1 GPU T4 không gặp lỗi `CUDA out of memory`.
 - Sinh ra `outputs/hallucination_audit_100.jsonl` và `.csv` gồm đúng 100 mẫu ghép cặp đối chứng (30 mẫu `double_annotated=True`), cùng bảng thời gian phản hồi trung bình (`< 15 giây`/câu hỏi).
-- Ứng dụng Gradio mở tại `http://127.0.0.1:7860`, hiển thị câu trả lời (hoặc từ chối), thời gian phản hồi (`latency_sec`) cùng đầy đủ tiêu đề và nguyên văn các đoạn nguồn trích dẫn.
+- Ứng dụng Chainlit mở tại `http://127.0.0.1:7860`, hiển thị câu trả lời (hoặc từ chối), thời gian phản hồi (`latency_sec`) cùng đầy đủ tiêu đề và nguyên văn các đoạn nguồn trích dẫn.
 
 ---
 

@@ -1,0 +1,78 @@
+# Tái tạo toàn bộ bảng kết quả báo cáo cuối (scripts/reproduce_all.py, T053).
+# Người sở hữu: Hà Huy Hưng
+# Mỗi bước gọi một script đánh giá có sẵn (mỗi script đọc config riêng của nó), rồi gom số vào outputs/final_tables/.
+# Trong args: {results_dir} = thư mục kết quả của bước, {mock_output_dir} = mock_output_dir bên dưới.
+#
+#   python scripts/reproduce_all.py --mock            # chạy thử toàn luồng bằng giả lập, ghi vào mock_output_dir
+#   python scripts/reproduce_all.py                   # chạy thật (GPU, dữ liệu thật)
+#   python scripts/reproduce_all.py --collect-only    # chỉ dựng lại bảng từ kết quả đã có (vd. tải về từ Kaggle)
+
+experiment:
+  name: "reproduce-all"
+  seed: 42
+
+output_dir: "outputs/final_tables"
+mock_output_dir: "outputs/final_tables_mock"
+decimals: 3                         # số chữ số thập phân trong bảng
+
+steps:
+  retrieval:
+    title: "Truy hồi đa miền: 4 cấp độ trên tập Test"
+    task: "T025 (Nguyễn Bảo Duy)"
+    script: "scripts/eval_retrieval.py"
+    args: ["--config", "configs/retrieval.yaml", "--split", "test"]
+    results_dir: "outputs/retrieval/test"
+    mock_args: ["--config", "configs/retrieval.yaml", "--mock", "--ablation", "all"]
+    mock_results_dir: "outputs/retrieval/mock"
+
+  retrieval_ablation:
+    title: "Khảo sát ablation truy hồi trên Val (tách từ, trọng số RRF, pool_k, chunk_size)"
+    task: "T025 (Nguyễn Bảo Duy)"
+    script: "scripts/eval_retrieval.py"
+    args: ["--config", "configs/retrieval.yaml", "--split", "val", "--ablation", "all"]
+    results_dir: "outputs/retrieval/val"
+    mock_args: null                 # giả lập: ablation đã chạy cùng bước retrieval, dùng lại kết quả
+    mock_results_dir: "outputs/retrieval/mock"
+
+  extractive_qa:
+    title: "Extractive QA trên UIT-ViQuAD 2.0 (Test): XLM-R và PhoBERT, ablation"
+    task: "T038 (Hà Huy Hưng)"
+    script: "scripts/eval_qa.py"    # ghi {results_dir}/summary.json theo contracts/config-and-cli.md
+    args: ["--output-dir", "{results_dir}"]
+    results_dir: "outputs/eval_qa"
+    mock_args: ["--mock", "--output-dir", "{results_dir}"]
+    mock_results_dir: "{mock_output_dir}/runs/eval_qa"
+    mock_builtin: "extractive_qa"   # chưa có script: chấm MockExtractiveReader trên đoạn đúng của dữ liệu giả lập
+
+  rag:
+    title: "Extractive RAG vs Zero-shot RAG vs QLoRA RAG (k chính) và kiểm định ảo giác"
+    task: "T051 (Hà Huy Hưng)"
+    script: "scripts/eval_rag.py"
+    # 500 câu mỗi miền (chọn có seed): zero-shot + QLoRA khoảng 2,5 giờ trên T4; toàn tập test khoảng 10 giờ
+    args: ["--config", "configs/generation_qlora.yaml", "--k", "5", "--limit", "500",
+           "--override", "eval.output_dir={results_dir}"]
+    results_dir: "outputs/eval_rag"
+    audit_files: ["outputs/hallucination_audit_100.jsonl", "outputs/hallucination_audit_100.csv"]
+    mock_args: ["--mock", "--k", "1", "3", "5", "--override", "eval.output_dir={results_dir}"]
+    mock_results_dir: "{mock_output_dir}/runs/eval_rag"
+    mock_audit_files: ["{results_dir}/hallucination_audit.jsonl", "{results_dir}/hallucination_audit.csv"]
+
+  rag_ksweep:
+    title: "Khảo sát số đoạn k đưa vào bộ trả lời"
+    task: "T051 (Hà Huy Hưng)"
+    script: "scripts/eval_rag.py"
+    args: ["--config", "configs/generation_qlora.yaml", "--k", "1", "3", "5", "10", "--limit", "300", "--no-nli",
+           "--override", "eval.output_dir={results_dir}", "audit_sample_size=0"]
+    results_dir: "outputs/eval_rag_ksweep"
+    mock_args: ["--mock", "--k", "1", "3", "5", "10", "--no-nli", "--override", "eval.output_dir={results_dir}",
+                "audit_sample_size=0"]
+    mock_results_dir: "{mock_output_dir}/runs/eval_rag_ksweep"
+
+  human_audit:
+    title: "Chấm tay 100 mẫu ảo giác: tỉ lệ nhãn, độ đồng thuận, đối chiếu chỉ số tự động"
+    task: "T081 (Hà Huy Hưng)"
+    script: "scripts/summarize_audit.py"   # đọc data/annotations/ (tệp đã chấm) + outputs/hallucination_audit_100.jsonl
+    args: ["summarize", "--output-dir", "{results_dir}"]
+    results_dir: "outputs/audit_summary"
+    mock_args: ["summarize", "--mock", "--output-dir", "{results_dir}"]
+    mock_results_dir: "{mock_output_dir}/runs/audit_summary"

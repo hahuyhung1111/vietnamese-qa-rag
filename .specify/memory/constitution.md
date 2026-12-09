@@ -1,4 +1,23 @@
 <!--
+Sync Impact Report (2026-12-09 — v1.0.4 → v1.0.5)
+=================================================
+Version change: 1.0.4 → 1.0.5 (PATCH: bỏ bản Gradio dự phòng khỏi mô tả sản phẩm demo, không đổi
+nguyên tắc nào).
+
+Modified sections:
+  - Sản phẩm nộp: "Demo (chatbot Chainlit; bản Gradio giữ làm dự phòng)" →
+    "Demo (chatbot Chainlit)".
+Added sections: không có
+Removed sections: không có
+
+Templates requiring updates:
+  ✅ specs/001-vietnamese-qa-rag/plan.md, quickstart.md, contracts/config-and-cli.md, tasks.md (T076)
+  ✅ README.md, docs/attribution.md, docs/phan_cong.md, configs/demo.yaml, requirements.txt
+  ✅ .specify/templates/*: không nhắc Gradio, không cần sửa
+
+Follow-up TODOs: không có
+-->
+<!--
 Sync Impact Report (2026-12-09 — v1.0.3 → v1.0.4)
 =================================================
 Version change: 1.0.3 → 1.0.4 (PATCH: đổi tên người sở hữu theo việc chia lại US2, không đổi
@@ -15,7 +34,7 @@ Removed sections: không có
 Templates / tài liệu:
   ✅ .specify/templates/{plan,spec,tasks}-template.md: không nhắc tên thành viên, không cần sửa
   ✅ .claude/skills/speckit-*/SKILL.md: không nhắc tên thành viên, không cần sửa
-  ✅ specs/001-vietnamese-qa-rag/tasks.md: Phase 4 đã chia lại (thêm T069)
+  ✅ specs/001-vietnamese-qa-rag/tasks.md: Phase 4 đã chia lại (thêm T075)
   ✅ specs/001-vietnamese-qa-rag/plan.md: chú thích người phụ trách trong cây thư mục
   ✅ docs/phan_cong.md: ghi chú chia lại ở TV1, thêm mục nhận việc ở TV2 và TV3
   ⚠ README.md (bảng thành viên), docs/bai_bao_can_doc.md, docs/ai-usage.md: còn ghi vai
@@ -251,7 +270,7 @@ cho điểm tốt khi không vượt baseline nếu phân tích được nguyên
 - Giới hạn nội dung: proposal 2 trang, milestone 4 trang, báo cáo cuối 8 trang (không tính
   References, Limitations, Đóng góp của thành viên, Appendix).
 - Slide thuyết trình 10–12 phút.
-- Demo (chatbot Chainlit; bản Gradio giữ làm dự phòng) PHẢI chạy được từ một lệnh ghi trong
+- Demo (chatbot Chainlit) PHẢI chạy được từ một lệnh ghi trong
   README, hiển thị câu trả lời kèm đoạn nguồn được truy hồi.
 - Repo GitHub công khai hoặc mời giảng viên từ tuần 1, với TODO(INSTRUCTOR_ACCOUNTS).
 
@@ -285,4 +304,4 @@ cho điểm tốt khi không vượt baseline nếu phân tích được nguyên
 - Rà soát tuân thủ: cuối mỗi tuần, khi review chéo, kiểm tra các dòng **Kiểm tra** của từng
   nguyên tắc.
 
-**Version**: 1.0.4 | **Ratified**: 2026-11-08 | **Last Amended**: 2026-12-09
+**Version**: 1.0.5 | **Ratified**: 2026-11-08 | **Last Amended**: 2026-12-09

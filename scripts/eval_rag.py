@@ -11,12 +11,14 @@ Chạy từ thư mục gốc repo:
     python scripts/eval_rag.py
     python scripts/eval_rag.py --systems zero_shot qlora --k 5 --limit 300      # chạy thử ít câu
 
-Thời gian GPU (T4, đo ở notebook 02 với k=3): zero-shot khoảng 6 giây/câu, QLoRA khoảng 2,6 giây/câu. Chạy đủ 4 mức k
-trên toàn tập test vượt một phiên Kaggle, nên tách hai lần:
+Thời gian GPU (T4, đo ở notebook 02 với k=3): zero-shot khoảng 6 giây/câu, QLoRA khoảng 2,6 giây/câu, tức khoảng 8 giây
+mỗi câu mỗi mức k cho hai hệ thống. Toàn tập test (4.578 câu) ở một mức k mất khoảng 10 giờ, sát giới hạn 12 giờ của
+một phiên Kaggle, nên tách hai lần chạy, mỗi lần một phiên (notebooks/04_eval_rag.ipynb):
 
-    python scripts/eval_rag.py --k 5                    # bảng chính + 100 mẫu chấm tay, toàn tập test
-    # khảo sát k trên 300 câu mỗi miền, không chốt mẫu chấm tay:
-    python scripts/eval_rag.py --k 1 3 5 10 --limit 300 --no-nli --override eval.output_dir=outputs/eval_rag_ksweep audit_sample_size=0
+    # bảng chính + 100 mẫu chấm tay: 500 câu mỗi miền, khoảng 2,5 giờ
+    python scripts/eval_rag.py --systems zero_shot qlora --k 5 --limit 500
+    # khảo sát k trên 300 câu mỗi miền, không chốt mẫu chấm tay: khoảng 5 giờ
+    python scripts/eval_rag.py --systems zero_shot qlora --k 1 3 5 10 --limit 300 --no-nli --override eval.output_dir=outputs/eval_rag_ksweep audit_sample_size=0
 
 Luồng:
 
@@ -45,6 +47,7 @@ import math
 import random
 import sys
 import time
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from statistics import mean
@@ -116,15 +119,25 @@ def limit_per_domain(samples: list[dict[str, Any]], n: int | None, seed: int) ->
     return [s for s in samples if s["qid"] in keep]
 
 
-def check_no_training_overlap(samples: Sequence[Mapping[str, Any]], train_path: str | Path) -> None:
-    """Báo lỗi nếu câu đánh giá nào có trong dữ liệu huấn luyện QLoRA (bỏ qua nếu chưa có tệp)."""
+def _question_key(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+
+
+def check_no_training_overlap(samples: Sequence[Mapping[str, Any]], train_path: str | Path) -> int | None:
+    """Báo lỗi nếu câu đánh giá nào có trong dữ liệu huấn luyện QLoRA; trả về số câu huấn luyện đã so.
+
+    So theo nội dung câu hỏi (NFC, bỏ hoa thường và khoảng trắng thừa), không theo `qid`: các tệp train và
+    validation của ViQuAD đánh mã câu cùng kiểu nên trùng mã không có nghĩa là trùng câu. Không có tệp: trả về
+    `None` (bỏ qua).
+    """
     path = Path(train_path)
     if not path.is_file():
-        return
-    train_qids = {r["qid"] for r in load_jsonl(path)}
-    overlap = sorted(train_qids & {s["qid"] for s in samples})
+        return None
+    train_questions = {_question_key(r["question"]) for r in load_jsonl(path)}
+    overlap = sorted(s["qid"] for s in samples if _question_key(s["question"]) in train_questions)
     if overlap:
-        raise ValueError(f"{len(overlap)} câu đánh giá có trong dữ liệu huấn luyện QLoRA, ví dụ {overlap[:5]}")
+        raise ValueError(f"{len(overlap)} câu đánh giá có trong dữ liệu huấn luyện QLoRA ({path}), ví dụ {overlap[:5]}")
+    return len(train_questions)
 
 
 # ---------------------------------------------------------------- chạy truy hồi và trả lời
@@ -383,7 +396,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         corpus = load_corpus(_resolve(ev["corpus_path"]))
         samples = load_eval_samples(ev["eval_paths"], corpus)
-        check_no_training_overlap(samples, _resolve(config["qlora_data"]["train_path"]))
+        train_path = _resolve(config["qlora_data"]["train_path"])
+        n_train = check_no_training_overlap(samples, train_path)
+        if n_train is None:
+            warnings.append(f"Không có {train_path}: chưa kiểm tra trùng câu với dữ liệu huấn luyện QLoRA")
+        else:
+            print(f"[eval_rag] không câu đánh giá nào trùng {n_train} câu huấn luyện QLoRA ({train_path})")
         retriever = build_retriever(mode, corpus, load_config(_resolve(ev["retrieval_config"])))
         reader_factory = make_reader_factory(config)
         nli_scorer = hm.NLIScorer(config["nli_model"]) if ev.get("use_nli") and not args.no_nli else None

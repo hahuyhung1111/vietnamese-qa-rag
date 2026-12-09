@@ -96,7 +96,8 @@ python scripts/build_qlora_data.py --config configs/generation_qlora.yaml
 python scripts/train_qlora.py --config configs/generation_qlora.yaml
 
 # Bước 3: Đánh giá RAG, độ chính xác trích dẫn, Faithfulness NLI và xuất 100 mẫu chấm tay
-python scripts/eval_rag.py --config configs/generation_qlora.yaml
+# (trên Kaggle: notebooks/04_eval_rag.ipynb, 500 câu mỗi miền, khoảng 3 giờ trên T4)
+python scripts/eval_rag.py --config configs/generation_qlora.yaml --systems zero_shot qlora --k 5 --limit 500
 
 # Bước 4: Khởi chạy giao diện web Chatbot Demo bằng Chainlit
 python scripts/run_demo.py --config configs/demo.yaml

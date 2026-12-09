@@ -571,6 +571,11 @@ def train_dpr_biencoder(
         mining_corpus = dict(corpus)
 
     # 1. Dựng BM25 CHỈ trên kho âm sạch `mining_corpus` để khai thác BM25 hard negatives
+    if not mock_mode:
+        print(
+            f"[DPR] Bước 1/3: Đang lập chỉ mục BM25 trên {len(mining_corpus)} đoạn sạch...",
+            flush=True,
+        )
     bm25 = BM25Retriever(
         list(mining_corpus.values()),
         k1=float(bm25_cfg.get("k1", 1.5)),
@@ -579,6 +584,11 @@ def train_dpr_biencoder(
         word_segmenter=bm25_cfg.get("word_segmenter", "auto"),
         include_title=bool(bm25_cfg.get("include_title", True)),
     )
+    if not mock_mode:
+        print(
+            f"[DPR] Bước 2/3: Đang khai thác BM25 hard negatives cho {len(train_samples)} mẫu...",
+            flush=True,
+        )
     examples = mine_bm25_hard_negatives(
         train_samples,
         corpus,
@@ -590,6 +600,11 @@ def train_dpr_biencoder(
     )
     if not examples:
         raise ValueError("Không có mẫu huấn luyện DPR hợp lệ nào (thiếu positive_ids trong corpus)")
+    if not mock_mode:
+        print(
+            f"[DPR] Bước 3/3: Đã khai thác {len(examples)} mẫu huấn luyện; bắt đầu huấn luyện PyTorch...",
+            flush=True,
+        )
 
     if mock_mode:
         try:
@@ -766,6 +781,11 @@ def train_dpr_biencoder(
                 skipped_amp_steps += 1
 
         last_epoch_avg_loss = epoch_weighted_loss_sum / float(max(1, epoch_sample_count))
+        print(
+            f"[DPR] Epoch {epoch}/{num_epochs} xong | avg_loss={last_epoch_avg_loss:.4f} "
+            f"| opt_steps={global_opt_step} | skipped_amp={skipped_amp_steps}",
+            flush=True,
+        )
         if wandb_run is not None:
             wandb_run.log({"train/epoch_loss": last_epoch_avg_loss, "train/epoch": epoch})
 

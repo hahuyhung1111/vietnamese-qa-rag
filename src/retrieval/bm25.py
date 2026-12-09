@@ -45,6 +45,8 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from src.retrieval.base import validate_retrieval_candidates
 from src.retrieval.tokenizers import SegmenterBackend, TokenizerMode, VietnameseTokenizer
 
@@ -100,6 +102,9 @@ class BM25Retriever:
         self.inverted_index: dict[str, list[tuple[int, int]]] = {}
         self.idf: dict[str, float] = {}
         self.avgdl: float = 0.0
+        # Bộ đệm mảng NumPy nội bộ tăng tốc tính điểm BM25 trên kho >100k đoạn (cùng công thức toán học)
+        self._doc_norm: np.ndarray = np.zeros(0, dtype=np.float64)
+        self._postings_np: dict[str, tuple[np.ndarray, np.ndarray]] = {}
 
         self._build_index(chunks)
 
@@ -142,29 +147,54 @@ class BM25Retriever:
             # Công thức Robertson–Zaragoza IDF: ln(1 + (N - n_t + 0.5) / (n_t + 0.5))
             self.idf[term] = math.log(1.0 + (num_docs - df + 0.5) / (df + 0.5))
 
-    def score_query_tokens(self, query_tokens: Sequence[str]) -> dict[int, float]:
-        """Tính điểm BM25 cho toàn bộ tài liệu chứa ít nhất một token trong `query_tokens`."""
-        if not query_tokens or not self.doc_ids or self.avgdl <= 0.0:
-            return {}
+        self._build_numpy_cache()
 
-        scores: dict[int, float] = {}
-        k1 = self.k1
-        b = self.b
-        avgdl = self.avgdl
-        doc_lengths = self.doc_lengths
+    def _build_numpy_cache(self) -> None:
+        """Chuẩn bị mảng NumPy cho chỉ mục ngược và hệ số chuẩn hóa độ dài tài liệu."""
+        num_docs = len(self.doc_ids)
+        if num_docs == 0 or self.avgdl <= 0.0:
+            self._doc_norm = np.zeros(0, dtype=np.float64)
+            self._postings_np = {}
+            return
+
+        dl_arr = np.asarray(self.doc_lengths, dtype=np.float64)
+        self._doc_norm = self.k1 * (1.0 - self.b + self.b * (dl_arr / self.avgdl))
+        self._postings_np = {
+            term: (
+                np.fromiter((doc_idx for doc_idx, _ in postings), dtype=np.int32, count=len(postings)),
+                np.fromiter((tf for _, tf in postings), dtype=np.float64, count=len(postings)),
+            )
+            for term, postings in self.inverted_index.items()
+        }
+
+    def _score_query_tokens_array(self, query_tokens: Sequence[str]) -> np.ndarray:
+        """Tính vector điểm BM25 kích thước `(N,)` bằng NumPy theo đúng công thức Okapi BM25."""
+        num_docs = len(self.doc_ids)
+        scores = np.zeros(num_docs, dtype=np.float64)
+        if not query_tokens or num_docs == 0 or self.avgdl <= 0.0:
+            return scores
+
+        k1_plus_1 = self.k1 + 1.0
+        doc_norm = self._doc_norm
+        postings_np = self._postings_np
+        idf_map = self.idf
 
         for term in query_tokens:
-            postings = self.inverted_index.get(term)
-            if not postings:
+            entry = postings_np.get(term)
+            if entry is None:
                 continue
-            idf_t = self.idf[term]
-            for doc_idx, tf in postings:
-                dl = doc_lengths[doc_idx]
-                denom = tf + k1 * (1.0 - b + b * (dl / avgdl))
-                term_score = idf_t * (tf * (k1 + 1.0)) / denom
-                scores[doc_idx] = scores.get(doc_idx, 0.0) + term_score
+            doc_idx_arr, tf_arr = entry
+            idf_t = idf_map[term]
+            term_scores = idf_t * (tf_arr * k1_plus_1) / (tf_arr + doc_norm[doc_idx_arr])
+            scores[doc_idx_arr] += term_scores
 
         return scores
+
+    def score_query_tokens(self, query_tokens: Sequence[str]) -> dict[int, float]:
+        """Tính điểm BM25 cho toàn bộ tài liệu chứa ít nhất một token trong `query_tokens`."""
+        scores_arr = self._score_query_tokens_array(query_tokens)
+        nonzero_idx = np.flatnonzero(scores_arr > 0.0)
+        return {int(idx): float(scores_arr[idx]) for idx in nonzero_idx}
 
     def retrieve(self, query: str, k: int = 10) -> list[tuple[str, float]]:
         """Truy hồi tối đa `k` cặp `(chunk_id, bm25_score)` sắp xếp giảm dần theo điểm BM25."""
@@ -178,14 +208,23 @@ class BM25Retriever:
         if not query_tokens:
             return []
 
-        raw_scores = self.score_query_tokens(query_tokens)
-        if not raw_scores:
+        scores_arr = self._score_query_tokens_array(query_tokens)
+        nonzero_idx = np.flatnonzero(scores_arr > 0.0)
+        if nonzero_idx.size == 0:
             return []
 
+        nonzero_scores = scores_arr[nonzero_idx]
+        if nonzero_idx.size > k:
+            # Dùng argpartition O(M) để chỉ chọn top-k thay vì sắp xếp toàn bộ >100k tài liệu
+            top_rel = np.argpartition(-nonzero_scores, k - 1)[:k]
+            cand_indices = nonzero_idx[top_rel]
+        else:
+            cand_indices = nonzero_idx
+
         ranked = [
-            (self.doc_ids[doc_idx], float(score))
-            for doc_idx, score in raw_scores.items()
-            if math.isfinite(score)
+            (self.doc_ids[int(doc_idx)], float(scores_arr[int(doc_idx)]))
+            for doc_idx in cand_indices
+            if math.isfinite(float(scores_arr[int(doc_idx)]))
         ]
         ranked.sort(key=lambda item: (-item[1], item[0]))
         return validate_retrieval_candidates(query, ranked[:k], k=k)
@@ -240,4 +279,5 @@ class BM25Retriever:
         obj.inverted_index = dict(payload["inverted_index"])
         obj.idf = dict(payload["idf"])
         obj.avgdl = float(payload["avgdl"])
+        obj._build_numpy_cache()
         return obj

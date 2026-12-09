@@ -1,4 +1,4 @@
-"""Chatbot Demo hỏi đáp tiếng Việt có trích dẫn, giao diện web Gradio (T049).
+"""Phần xử lý của Chatbot Demo hỏi đáp tiếng Việt có trích dẫn (T049), giao diện Chainlit ở `chainlit_app.py`.
 
 Người sở hữu: Hà Huy Hưng
 
@@ -16,15 +16,12 @@ Bản giả lập dự phòng: khi `use_mock_fallback` bật, thành phần nào
 chưa có reader của US2, máy không có GPU cho Qwen) được thay bằng bản trong `tests/mocks.py`, và giao diện ghi rõ
 thành phần nào đang là giả lập. Khi tắt, lỗi nạp được hiện trong khung câu trả lời, ứng dụng không dừng.
 
-Phần hiển thị (`format_chat_reply`, `format_tech_info`, `format_sources_html`, `chat_turn`) là hàm thuần, escape mọi
-chuỗi từ kho và mô hình trước khi chèn vào HTML. `build_ui` chỉ nối các hàm trên vào giao diện chat: khung tiêu đề
-ở trên, thanh bên chứa tùy chọn, giữa là hội thoại, phải là khung tài liệu nguồn (màn hình hẹp thì xuống dưới),
-chân trang ở cuối; cảnh báo giả lập nằm trong mục "Thông tin kỹ thuật".
+Mô-đun này không phụ thuộc thư viện giao diện; phần hiển thị nằm ở `chainlit_view.py` (hàm thuần, kiểm thử được)
+và `chainlit_app.py` (nối vào Chainlit).
 """
 
 from __future__ import annotations
 
-import html
 import time
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
@@ -134,7 +131,7 @@ class Turn:
 
 
 class DemoBackend:
-    """Phần xử lý của demo, không phụ thuộc Gradio."""
+    """Phần xử lý của demo, không phụ thuộc giao diện."""
 
     def __init__(
         self,
@@ -313,119 +310,6 @@ class DemoBackend:
             c["cited"] = False
 
 
-# ---------------------------------------------------------------- hiển thị
-def _esc(value: Any) -> str:
-    """Escape <, >, & để chuỗi từ kho/mô hình không thành thẻ HTML (dấu nháy giữ nguyên vì chỉ chèn vào nội dung)."""
-    return html.escape(str(value), quote=False)
-
-
-def _status(result: Mapping[str, Any]) -> str:
-    if result.get("error"):
-        return "error"
-    return result.get("status") or ("answer" if result.get("cited_ids") else "refusal")
-
-
-def format_chat_reply(result: Mapping[str, Any]) -> str:
-    """Nội dung bong bóng trả lời: câu trả lời (hoặc từ chối / lỗi ngắn gọn) và thời gian phản hồi.
-
-    Cảnh báo giả lập và chi tiết kỹ thuật nằm ở `format_tech_info`, không chen vào câu trả lời.
-    """
-    status = _status(result)
-    if status in ("empty", "smalltalk"):
-        return _esc(result.get("answer", ""))
-    if status == "error":
-        lines = [f"**Lỗi:** {_esc(result['error'])}"]
-    else:
-        lines = ["**Hệ thống từ chối trả lời** (tài liệu truy hồi không đủ căn cứ)."] if status == "refusal" else []
-        lines.append(_esc(result.get("answer", "")))
-    latency = float(result.get("latency_sec", 0.0))
-    target = (f"vượt mục tiêu {LATENCY_TARGET_SEC:.0f} giây" if latency > LATENCY_TARGET_SEC
-              else f"mục tiêu < {LATENCY_TARGET_SEC:.0f} giây")
-    lines.append(f"<sub>Thời gian phản hồi: {latency:.2f} giây ({target})</sub>")
-    return "\n\n".join(lines)
-
-
-def format_tech_info(result: Mapping[str, Any]) -> str:
-    """Thông tin kỹ thuật của lượt hỏi gần nhất: cấu hình đã dùng, thời gian, thành phần giả lập, lỗi chi tiết."""
-    st = result.get("settings", {})
-    lines = [
-        f"- Miền: `{_esc(st.get('domain_filter', ''))}` · bộ truy hồi: `{_esc(st.get('retriever_mode', ''))}` · "
-        f"chế độ trả lời: `{_esc(st.get('reader_mode', ''))}` · top_k = {_esc(st.get('top_k', ''))}",
-        f"- Số đoạn truy hồi: {len(result.get('contexts') or [])} · được trích: "
-        f"{len(result.get('cited_ids') or [])} · latency_sec = {float(result.get('latency_sec', 0.0)):.2f}",
-    ]
-    lines += [f"- {_esc(n)}" for n in result.get("notices", [])]
-    if result.get("error"):
-        lines.append(f"- Lỗi: {_esc(result['error'])}")
-    return "\n".join(lines)
-
-
-def format_mock_banner(mock_components: Sequence[str]) -> str:
-    """Dòng báo dễ thấy ở đầu khung chat khi có thành phần giả lập; rỗng nếu mọi thành phần là thật."""
-    if not mock_components:
-        return ""
-    text = (f"**Chế độ giả lập:** {_esc(', '.join(mock_components))} đang dùng bản giả lập trong `tests/mocks.py`.")
-    if any(m.startswith("bộ trả lời") for m in mock_components):
-        text += " Câu trả lời không phải của mô hình thật."
-    return text + " Chi tiết ở mục *Thông tin kỹ thuật*."
-
-
-def initial_mock_banner(backend: DemoBackend) -> str:
-    """Dòng báo lúc mở trang, trước câu hỏi đầu tiên (mới biết kho tài liệu có phải giả lập không)."""
-    return format_mock_banner(backend.mock_components)
-
-
-# Màu lấy từ biến CSS của theme Gradio nên đọc được ở cả giao diện sáng và tối; thẻ được trích có viền trái xanh lá.
-_CARD = ("background:var(--background-fill-secondary);color:var(--body-text-color);"
-         "border:1px solid var(--border-color-primary);{accent}border-radius:8px;padding:10px 12px;margin:8px 0")
-_CITED_ACCENT = "border-left:4px solid #10b981;"
-_BADGE = ('<span style="background:#10b981;color:var(--button-primary-text-color, #0b2e22);border-radius:4px;'
-          'padding:1px 6px;margin-left:6px;font-size:0.8em">Được trích dẫn</span>')
-
-
-HEADER_TITLE = "Chatbot hỏi đáp tiếng Việt"
-HEADER_SUBTITLE = ("Trả lời dựa trên tài liệu truy hồi, ghi số nguồn [n] ngay sau thông tin lấy từ tài liệu; "
-                   "từ chối khi tài liệu không đủ căn cứ. Mỗi câu hỏi được trả lời độc lập.")
-HEADER_BADGES = ("Truy hồi tài liệu", "Trích dẫn nguồn [n]", "Từ chối khi thiếu căn cứ", "Wiki · Luật · Giáo dục")
-SOURCES_PLACEHOLDER = (
-    '<p style="color:var(--body-text-color-subdued);line-height:1.6">Chưa có câu hỏi nào. Các đoạn tài liệu dùng '
-    "để trả lời câu hỏi gần nhất sẽ hiện ở đây; đoạn được trích dẫn có viền trái xanh lá.</p>"
-)
-FOOTER_MD = ("Hệ thống hỏi đáp tiếng Việt kết hợp truy hồi tài liệu (RAG). Câu trả lời chỉ dựa trên các đoạn "
-             "được truy hồi: hãy đối chiếu với tài liệu nguồn trước khi sử dụng.")
-
-
-def format_header_html() -> str:
-    """Khung tiêu đề: tên ứng dụng, mô tả ngắn và các nhãn tính năng (màu nền đặt trong `UI_CSS`)."""
-    badges = "".join(f'<span class="badge">{_esc(b)}</span>' for b in HEADER_BADGES)
-    return (f'<div class="hdr-title">{_esc(HEADER_TITLE)}</div>'
-            f'<div class="hdr-sub">{_esc(HEADER_SUBTITLE)}</div>'
-            f'<div class="badges">{badges}</div>')
-
-
-def format_sources_html(result: Mapping[str, Any]) -> str:
-    """Thẻ nguồn: [i], tiêu đề, id, miền, nguồn, điểm truy hồi và nguyên văn đoạn; nhấn mạnh đoạn được trích."""
-    contexts = result.get("contexts") or []
-    if not contexts:
-        return '<p style="color:var(--body-text-color-subdued)">Không có đoạn tài liệu nào được truy hồi.</p>'
-    n_cited = sum(1 for c in contexts if c.get("cited"))
-    cards = [f'<div style="color:var(--body-text-color-subdued);font-size:0.9em;margin-bottom:4px">'
-             f"{len(contexts)} đoạn truy hồi · {n_cited} được trích dẫn</div>"]
-    for c in contexts:
-        cited = bool(c.get("cited"))
-        meta = " · ".join(_esc(x) for x in (
-            f"id: {c.get('id', '')}", f"miền: {c.get('domain', '')}", f"nguồn: {c.get('source', '')}",
-            f"điểm: {float(c.get('score', 0.0)):.4f}"))
-        cards.append(
-            f'<div style="{_CARD.format(accent=_CITED_ACCENT if cited else "")}">'
-            f'<div><b>[{int(c.get("rank", 0))}] {_esc(c.get("title", ""))}</b>{_BADGE if cited else ""}</div>'
-            f'<div style="font-size:0.85em;color:var(--body-text-color-subdued);margin:2px 0 6px">{meta}</div>'
-            f'<div style="white-space:pre-wrap;line-height:1.5">{_esc(c.get("text", ""))}</div>'
-            f"</div>"
-        )
-    return "\n".join(cards)
-
-
 # ---------------------------------------------------------------- dựng từ config
 def _resolve(path: str | Path) -> Path:
     p = Path(path)
@@ -483,128 +367,3 @@ def create_backend_from_config(
         small_talk=config.get("small_talk") or (),
         small_talk_particles=config.get("small_talk_particles") or (),
     )
-
-
-# ---------------------------------------------------------------- giao diện
-def chat_turn(
-    backend: DemoBackend,
-    message: str,
-    history: Sequence[Mapping[str, Any]] | None,
-    domain_filter: str,
-    retriever_mode: str,
-    reader_mode: str,
-    top_k: int | float,
-) -> tuple[list[dict[str, Any]], str, str, str, str]:
-    """Một lượt chat: trả về (lịch sử mới, HTML nguồn, thông tin kỹ thuật, dòng báo giả lập, ô nhập sau khi gửi).
-
-    Mỗi câu hỏi được truy hồi và trả lời độc lập; lịch sử chỉ để hiển thị, không đưa vào prompt.
-    """
-    history = [dict(m) for m in (history or [])]
-    if not isinstance(message, str) or not message.strip():
-        history.append({"role": "assistant", "content": _esc(backend.empty_question_message)})
-        return history, SOURCES_PLACEHOLDER, "", initial_mock_banner(backend), ""
-    result = backend.ask(message, domain_filter, retriever_mode, reader_mode, top_k)
-    history += [{"role": "user", "content": message}, {"role": "assistant", "content": format_chat_reply(result)}]
-    return (history, format_sources_html(result), format_tech_info(result),
-            format_mock_banner(result["mock_components"]), "")
-
-
-def make_theme() -> Any:
-    import gradio as gr
-
-    return gr.themes.Soft(primary_hue="emerald", neutral_hue="slate")
-
-
-# Khung tiêu đề có nền xanh lá chuyển màu cố định (chữ sáng, đọc được ở cả hai giao diện); các khung khác lấy màu
-# theo biến CSS của theme Gradio để chế độ tối vẫn đọc được.
-UI_CSS = """
-.gradio-container { max-width: 1320px !important; margin: 0 auto !important; }
-#app-header { background: linear-gradient(135deg, #047857 0%, #0d9488 55%, #0e7490 100%);
-              border-radius: 14px; padding: 20px 26px; box-shadow: 0 6px 20px rgba(4, 120, 87, 0.25); }
-#app-header .hdr-title { color: #ecfdf5; font-size: 1.6rem; font-weight: 700; letter-spacing: 0.2px; }
-#app-header .hdr-sub { color: rgba(236, 253, 245, 0.92); margin-top: 6px; font-size: 0.98rem; line-height: 1.55; }
-#app-header .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-#app-header .badge { background: rgba(255, 255, 255, 0.16); color: #ecfdf5; border: 1px solid rgba(255, 255, 255, 0.3);
-                     border-radius: 999px; padding: 3px 12px; font-size: 0.85rem; }
-#sources-card { background: var(--background-fill-primary); border: 1px solid var(--border-color-primary);
-                border-radius: 12px; padding: 12px 14px; }
-#sources-panel { max-height: 68vh; overflow-y: auto; }
-#chat-input textarea { font-size: 1rem; }
-#mock-banner:not(:empty) { border-left: 4px solid #f59e0b; background: var(--background-fill-secondary);
-                           padding: 6px 12px; border-radius: 6px; }
-#app-footer { text-align: center; color: var(--body-text-color-subdued); font-size: 0.85rem; margin-top: 4px; }
-"""
-
-
-def _style_in_blocks(gr: Any) -> bool:
-    """Gradio 5 nhận theme/css ở gr.Blocks, Gradio 6 chuyển sang launch()."""
-    import inspect
-
-    return "theme" in inspect.signature(gr.Blocks.__init__).parameters
-
-
-def launch_kwargs(config: Mapping[str, Any]) -> dict[str, Any]:
-    """Tham số cho `ui.launch(...)`: cổng, share, và theme/CSS nếu bản Gradio nhận chúng ở launch()."""
-    import gradio as gr
-
-    kwargs: dict[str, Any] = {"server_name": "127.0.0.1", "server_port": int(config.get("server_port", 7860)),
-                              "share": bool(config.get("share", False))}
-    if not _style_in_blocks(gr):
-        kwargs.update(theme=make_theme(), css=UI_CSS)
-    return kwargs
-
-
-def _chatbot(gr: Any, **kwargs: Any) -> Any:
-    """`gr.Chatbot` dạng danh sách tin nhắn {"role", "content"}: Gradio 5 cần type="messages", Gradio 6 bỏ tham số này."""
-    import inspect
-
-    if "type" in inspect.signature(gr.Chatbot.__init__).parameters:
-        kwargs["type"] = "messages"
-    return gr.Chatbot(**kwargs)
-
-
-def build_ui(backend: DemoBackend, config: Mapping[str, Any]) -> Any:
-    """Chatbot RAG: tùy chọn ở thanh bên, hội thoại + ô nhập ở giữa, thẻ nguồn bên phải,
-    thông tin kỹ thuật (giả lập, cấu hình, lỗi) trong mục thu gọn."""
-    import gradio as gr
-
-    defaults = backend.defaults
-    style = {"theme": make_theme(), "css": UI_CSS} if _style_in_blocks(gr) else {}
-    with gr.Blocks(title="Chatbot hỏi đáp tiếng Việt có trích dẫn", **style) as ui:
-        with gr.Sidebar(label="Tùy chọn", open=True):
-            gr.Markdown("### Tùy chọn")
-            domain = gr.Radio(list(DOMAINS), value=defaults["domain_filter"], label="Miền tài liệu")
-            retriever = gr.Dropdown(list(RETRIEVER_MODES), value=defaults["retriever_mode"], label="Bộ truy hồi")
-            reader = gr.Radio(list(READER_MODES), value=defaults["reader_mode"], label="Chế độ trả lời")
-            top_k = gr.Slider(1, backend.top_k_max, value=defaults["top_k"], step=1, label="Số đoạn truy hồi (top_k)")
-            clear = gr.Button("Xóa hội thoại", variant="secondary")
-
-        gr.HTML(format_header_html(), elem_id="app-header")
-        with gr.Row(equal_height=False):
-            # min_width: màn hình hẹp thì khung nguồn tự xuống dưới khung chat thay vì bị ép quá hẹp
-            with gr.Column(scale=3, min_width=480):
-                banner = gr.Markdown(initial_mock_banner(backend), elem_id="mock-banner")
-                chatbot = _chatbot(gr, label="Hội thoại", show_label=False, height=500,
-                                   placeholder="Hãy đặt một câu hỏi tiếng Việt, ví dụ ở các câu hỏi mẫu bên dưới.")
-                with gr.Row():
-                    message = gr.Textbox(show_label=False, placeholder="Nhập câu hỏi rồi nhấn Enter để gửi",
-                                         lines=1, scale=8, elem_id="chat-input", autofocus=True)
-                    send = gr.Button("Gửi", variant="primary", scale=1, min_width=80)
-                gr.Examples(examples=[[q] for q in EXAMPLE_QUESTIONS], inputs=[message], label="Câu hỏi mẫu")
-                with gr.Accordion("Thông tin kỹ thuật", open=False):
-                    tech = gr.Markdown(_esc("\n".join(f"- {n}" for n in backend.startup_notices))
-                                       if backend.startup_notices else "Chưa có lượt hỏi nào.")
-            with gr.Column(scale=2, min_width=340, elem_id="sources-card"):
-                gr.Markdown("### Tài liệu nguồn")
-                sources = gr.HTML(SOURCES_PLACEHOLDER, elem_id="sources-panel")
-        gr.Markdown(FOOTER_MD, elem_id="app-footer")
-
-        def on_send(msg, hist, d, r, m, k):
-            return chat_turn(backend, msg, hist, d, r, m, k)
-
-        inputs = [message, chatbot, domain, retriever, reader, top_k]
-        outputs = [chatbot, sources, tech, banner, message]
-        send.click(on_send, inputs=inputs, outputs=outputs)
-        message.submit(on_send, inputs=inputs, outputs=outputs)
-        clear.click(lambda: ([], SOURCES_PLACEHOLDER, "Chưa có lượt hỏi nào."), outputs=[chatbot, sources, tech])
-    return ui

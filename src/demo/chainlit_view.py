@@ -1,9 +1,9 @@
-"""Định dạng nội dung cho bản giao diện Chainlit thử nghiệm (`src/demo/chainlit_app.py`), không import Chainlit.
+"""Định dạng nội dung cho giao diện Chainlit (`src/demo/chainlit_app.py`), không import Chainlit.
 
 Người sở hữu: Hà Huy Hưng
 
-Nhận kết quả của `DemoBackend.ask` (cùng phần xử lý với bản Gradio) và trả về chuỗi Markdown cho tin nhắn, tóm tắt
-hai bước (truy hồi, sinh câu trả lời) và nội dung các thẻ nguồn. Mỗi thẻ nguồn tên là `[n]`: Chainlit biến chỗ nào
+Nhận kết quả của `DemoBackend.ask` và trả về chuỗi Markdown cho tin nhắn, tóm tắt hai bước (truy hồi, sinh câu
+trả lời) và nội dung các thẻ nguồn. Mỗi thẻ nguồn tên là `[n]`: Chainlit biến chỗ nào
 trong tin nhắn trùng tên thẻ thành link, bấm vào thì thẻ mở ở khung bên (`display="side"`).
 """
 

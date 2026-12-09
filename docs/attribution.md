@@ -13,7 +13,7 @@ Tài liệu này đáp ứng **Nguyên tắc IV (Nguyên bản và ghi nguồn)*
 | **Cửa sổ trượt & Hậu xử lý SQuAD 2.0** | `src/qa/sliding_window.py`, `src/qa/postprocess.py` | Chia cửa sổ trượt (`max_len`, `stride`), mặt nạ vùng ngữ cảnh, gán nhãn `(0, 0)`, tổ hợp `start/end logits`, tính $\Delta$ và dò ngưỡng $\tau_{\text{null}}$ | `torch`, `transformers` (mô hình nền `PhoBERT` / `XLM-R`) |
 | **Dữ liệu & Hậu xử lý Sinh RAG** | `src/generation/qlora_dataset.py`, `src/generation/citation_parser.py` | Pipeline kiến tạo dữ liệu QLoRA có ngữ cảnh truy hồi & 30% mẫu từ chối, cắt nhiễu giữ `max_seq_len=1536`, parser lọc `[n]` hợp lệ & nhận diện từ chối theo cụm ngữ nghĩa | `transformers`, `peft`, `bitsandbytes`, `accelerate` |
 | **Các hàm đo lường đánh giá** | `src/evaluation/{retrieval,qa,hallucination}_metrics.py` | `Recall@k`, `MRR@10`, `normalize_vietnamese_answer`, `EM`, `F1`, `Answer Containment`, `Citation Precision/Recall`, `detect_semantic_abstention`, lấy mẫu kiểm định 100 câu ghép cặp | `MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` (chấm NLI Faithfulness) |
-| **Khung chạy & Giao diện** | `src/runtime.py`, `src/demo/app.py`, `src/demo/chainlit_app.py`, `scripts/run_demo.py` | Nạp YAML, cố định seed, kiểm định schema hợp đồng; giao diện chat Chainlit (bản Gradio dự phòng), link công khai qua Cloudflare khi chạy trên Kaggle | `pyyaml`, `wandb`, `chainlit`, `gradio`, `pycloudflared`, `pytest` |
+| **Khung chạy & Giao diện** | `src/runtime.py`, `src/demo/app.py`, `src/demo/chainlit_app.py`, `scripts/run_demo.py` | Nạp YAML, cố định seed, kiểm định schema hợp đồng; giao diện chat Chainlit, link công khai qua Cloudflare khi chạy trên Kaggle | `pyyaml`, `wandb`, `chainlit`, `pycloudflared`, `pytest` |
 
 ### Quy ước ghi chú tham khảo trong mã nguồn
 
@@ -52,4 +52,4 @@ Mọi đoạn code tham khảo ý tưởng hoặc đoạn cài đặt từ mã n
 
 ## 4. Thư viện phần mềm chính
 
-Danh sách phiên bản cố định được ghim trong [`requirements.txt`](../requirements.txt): `torch`, `transformers`, `datasets`, `accelerate`, `peft`, `bitsandbytes`, `sentence-transformers`, `sentencepiece`, `protobuf`, `faiss-cpu`, `underthesea`, `py_vncorenlp`, `pymupdf`, `beautifulsoup4`, `pytest`, `wandb`, `gradio`, `numpy`, `pandas`, `scikit-learn`, `tqdm`, `pyyaml`, `chainlit`, `opentelemetry-api`, `opentelemetry-sdk`, `pycloudflared`.
+Danh sách phiên bản cố định được ghim trong [`requirements.txt`](../requirements.txt): `torch`, `transformers`, `datasets`, `accelerate`, `peft`, `bitsandbytes`, `sentence-transformers`, `sentencepiece`, `protobuf`, `faiss-cpu`, `underthesea`, `py_vncorenlp`, `pymupdf`, `beautifulsoup4`, `pytest`, `wandb`, `numpy`, `pandas`, `scikit-learn`, `tqdm`, `pyyaml`, `chainlit`, `opentelemetry-api`, `opentelemetry-sdk`, `pycloudflared`.

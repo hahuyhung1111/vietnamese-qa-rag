@@ -1,4 +1,4 @@
-# Cấu hình Chatbot Demo (US3): giao diện Chainlit, bản Gradio dự phòng (scripts/run_demo.py --ui gradio).
+# Cấu hình Chatbot Demo (US3): giao diện Chainlit (scripts/run_demo.py).
 # Người sở hữu: Hà Huy Hưng
 # Chạy thử khi chưa có kho/retriever thật:
 #   python scripts/run_demo.py --config configs/demo.yaml --override use_mock_fallback=true

@@ -128,9 +128,9 @@
 
 **Owner**: Hà Huy Hưng (TV3)
 
-**Goal**: Xây dựng phân hệ sinh câu trả lời `answer(question, contexts)` dùng `Qwen/Qwen3-4B` (`enable_thinking=False`, 4-bit NF4), tự kiến tạo dữ liệu và tinh chỉnh QLoRA vừa trong 1 GPU Tesla T4 15 GB VRAM, hậu xử lý lọc `cited_ids` hợp lệ & nhận diện từ chối theo cụm ngữ nghĩa, đánh giá chất lượng + kiểm định ảo giác (`NLI` / `LLM-as-judge` + xuất 100 mẫu chấm tay) và xây dựng web Chatbot Demo bằng `Gradio`.
+**Goal**: Xây dựng phân hệ sinh câu trả lời `answer(question, contexts)` dùng `Qwen/Qwen3-4B` (`enable_thinking=False`, 4-bit NF4), tự kiến tạo dữ liệu và tinh chỉnh QLoRA vừa trong 1 GPU Tesla T4 15 GB VRAM, hậu xử lý lọc `cited_ids` hợp lệ & nhận diện từ chối theo cụm ngữ nghĩa, đánh giá chất lượng + kiểm định ảo giác (`NLI` / `LLM-as-judge` + xuất 100 mẫu chấm tay) và xây dựng web Chatbot Demo bằng `Chainlit`.
 
-**Independent Test**: Chạy `pytest tests/contract/test_generation_contract.py tests/unit/test_generation_unit.py` bằng `tests/mocks.py`, chạy thử pipeline QLoRA + bộ đo ảo giác trên mẫu nhỏ và mở giao diện `Gradio` ở chế độ `use_mock_fallback: true` trước khi ghép kho thật của US1 và baseline của US2.
+**Independent Test**: Chạy `pytest tests/contract/test_generation_contract.py tests/unit/test_generation_unit.py` bằng `tests/mocks.py`, chạy thử pipeline QLoRA + bộ đo ảo giác trên mẫu nhỏ và mở giao diện `Chainlit` ở chế độ `use_mock_fallback: true` trước khi ghép kho thật của US1 và baseline của US2.
 
 ### Tests cho User Story 3 (Viết trước, đảm bảo FAIL trước khi cài đặt) ⚠️
 
@@ -151,10 +151,11 @@
 - [X] T058 [US3] [Hà Huy Hưng] Cải thiện giao diện Chatbot Demo thành dạng chatbot RAG: `gr.Chatbot` lưu lịch sử hội thoại kèm ô nhập và nút Gửi ở đáy (Enter để gửi), đưa tùy chọn miền/bộ truy hồi/chế độ trả lời/`top_k` và nút Xóa hội thoại vào `gr.Sidebar`, theme `gr.themes.Soft(primary_hue="emerald", neutral_hue="slate")`, thẻ tài liệu nguồn dùng biến CSS của Gradio để đọc được ở chế độ tối và nhấn mạnh thẻ được trích dẫn bằng viền trái xanh lá, chuyển cảnh báo giả lập và thông tin kỹ thuật vào `gr.Accordion("Thông tin kỹ thuật")`, kèm một dòng báo "Chế độ giả lập" dễ thấy khi có thành phần chạy bằng `tests/mocks.py`, trong `src/demo/app.py`
 - [X] T059 [US3] [Hà Huy Hưng] Chỉnh bố cục, tiêu đề và màu sắc Chatbot Demo: khung tiêu đề nền xanh lá chuyển màu kèm mô tả và nhãn tính năng, giới hạn bề ngang trang và căn giữa, khung chat và khung tài liệu nguồn có độ rộng tối thiểu để màn hình hẹp tự xếp chồng, khung tài liệu nguồn có viền và dòng đếm số đoạn truy hồi/được trích dẫn, gợi ý khi chưa có câu hỏi, chân trang; màu các khung vẫn theo biến CSS của theme để đọc được ở chế độ tối, trong `src/demo/app.py`
 - [X] T060 [US3] [Hà Huy Hưng] Chuyển giao diện Chatbot Demo sang Chainlit (bản Gradio giữ làm dự phòng, `scripts/run_demo.py --ui gradio`): tách `DemoBackend.ask` thành `begin` (truy hồi) và `finish` (sinh câu trả lời) để hiện chỉ báo từng bước đúng lúc chạy; mỗi đoạn nguồn là thẻ `[n]` mở ở khung bên khi bấm `[n]` trong câu trả lời; tùy chọn miền/bộ truy hồi/chế độ trả lời/`top_k` trong bảng cài đặt; giao diện tiếng Việt (`src/demo/chainlit_ui/`); `share=true` mở link công khai qua Cloudflare khi chạy trên Kaggle; câu giao tiếp (chào, cảm ơn, hỏi chatbot là ai, mẫu trong `configs/demo.yaml`) được đáp ngay không qua truy hồi, câu hỏi kiến thức vẫn đi luồng RAG; trong `src/demo/chainlit_app.py`, `src/demo/chainlit_view.py`, `src/demo/app.py`, `scripts/run_demo.py`
+- [X] T076 [US3] [Hà Huy Hưng] Bỏ bản Gradio dự phòng của Chatbot Demo, chỉ giữ Chainlit: xóa phần hiển thị và giao diện Gradio trong `src/demo/app.py` (giữ `DemoBackend`, `create_backend_from_config`), bỏ `--ui gradio` trong `scripts/run_demo.py`, bỏ `gradio` khỏi `requirements.txt` và các test Gradio trong `tests/unit/test_demo_app.py`; đồng bộ README, `docs/attribution.md`, `docs/phan_cong.md`, `plan.md`, `quickstart.md`, `contracts/config-and-cli.md` và Hiến pháp (mục Sản phẩm nộp)
 - [X] T050 [P] [US3] [Hà Huy Hưng] Viết các kịch bản CLI kiến tạo dữ liệu huấn luyện và tinh chỉnh QLoRA 4-bit trên 1 GPU T4 trong `scripts/build_qlora_data.py` và `scripts/train_qlora.py`
 - [ ] T051 [US3] [Hà Huy Hưng] Viết kịch bản CLI đánh giá toàn diện RAG (đối chiếu zero-shot LLM, QLoRA LLM, Extractive RAG baseline, khảo sát số đoạn `k` và thống kê `latency_sec` trung bình kiểm chứng ngưỡng `< 15s`) kèm xuất 100 mẫu chấm tay trong `scripts/eval_rag.py` và kịch bản khởi chạy web demo trong `scripts/run_demo.py`
 
-**Checkpoint**: User Story 3 (Generative RAG, QLoRA, Kiểm định Ảo giác & Gradio Demo) hoàn chỉnh và kiểm thử độc lập thành công.
+**Checkpoint**: User Story 3 (Generative RAG, QLoRA, Kiểm định Ảo giác & Chatbot Demo) hoàn chỉnh và kiểm thử độc lập thành công.
 
 ---
 

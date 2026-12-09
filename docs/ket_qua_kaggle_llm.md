@@ -249,3 +249,52 @@ p: kiểm định McNemar chính xác hai phía trên các câu mà hai hệ th�
 - **Nhanh gấp 2,3 lần** (2,1–2,6 giây/câu) vì câu trả lời ngắn; adapter chỉ thêm khoảng 0,04 GB VRAM.
 - Nhiều câu "không chứa đáp án" khi được trả lời là lệch ranh giới đáp án: mô hình bỏ chữ thừa của đáp án chuẩn
   ("15.000.000 người" so với "lên đến 15.000.000 người") hoặc cắt ngắn một liệt kê.
+
+# Lần chạy 7 (2026-12-07/08): ablation tỉ lệ mẫu từ chối 20%
+
+Mục đích: xem giảm tỉ lệ mẫu từ chối trong dữ liệu huấn luyện có giảm được từ chối nhầm mà không làm tăng trả lời bừa
+hay không. Mọi thứ giữ như lần chạy 5 và 6, chỉ đổi tỉ lệ mẫu từ chối từ 30% xuống 20%.
+
+**Huấn luyện** (`notebooks/03_train_qlora.ipynb`, `RUN_MODE = "full"`, code `main` `de96e07`, Kaggle T4 x2, W&B
+`qlora-qwen3-4b-r16-attn`): thêm override `qlora_data.refusal_natural_ratio=0.15`,
+`qlora_data.refusal_drop_gold_ratio=0.05`. Train 6.000 mẫu: 4.800 có đáp án, 900 câu không có đáp án, 300 mẫu bỏ đoạn
+vàng (`refusal_ratio` = 0,2); val 300 mẫu cùng tỉ lệ. Cùng cấu hình LoRA, 375 bước, 1 epoch.
+
+| Số đo | Giá trị |
+|---|---|
+| Thời gian | 12.756 giây (3,5 giờ) |
+| VRAM đỉnh | 10,38 GB |
+| `train_loss` trung bình cả epoch | 0,315 |
+| `eval_loss` cuối | 0,2122 |
+
+`eval_loss` không so trực tiếp với 0,1906 của lần chạy 5: tập val 300 mẫu cũng đổi tỉ lệ, mà câu từ chối có dạng cố
+định nên loss thấp; bớt câu từ chối thì loss trung bình tăng.
+
+**Đánh giá** (`notebooks/02_zero_shot_val.ipynb`, `MODE = "qlora"`): cùng 300 câu và cùng ngữ cảnh từng câu với lần
+chạy 2 và 6 (kiểm tra trùng `qid` và `context_ids`); notebook xác nhận 0/300 câu đánh giá nằm trong dữ liệu huấn luyện.
+p: McNemar chính xác hai phía, so trực tiếp từng câu giữa adapter 30% (lần chạy 6) và adapter 20%.
+
+| Chỉ số | Tính trên | 30% k=1 | 20% k=1 | p | 30% k=3 | 20% k=3 | p |
+|---|---|---|---|---|---|---|---|
+| **Trả lời bừa** | 83 câu không đáp án | **0,205** | 0,398 | 0,00015 | **0,253** | 0,410 | 0,001 |
+| Từ chối nhầm | 217 câu có đáp án | 0,097 | **0,060** | 0,039 | 0,092 | **0,037** | 0,004 |
+| Chứa đáp án | 217 câu có đáp án | 0,751 | 0,788 | 0,12 | 0,737 | 0,783 | 0,041 |
+| Trích đúng đoạn vàng | 217 câu có đáp án | 0,903 | 0,940 | | 0,908 | 0,963 | |
+| Đúng tổng (chứa đáp án hoặc từ chối đúng) | 300 câu | 0,763 | 0,737 | 0,26 | 0,740 | 0,730 | 0,74 |
+| F1 theo từ | 217 câu có đáp án | 0,782 | 0,802 | | 0,779 | 0,806 | |
+| Số từ mỗi câu trả lời | câu được trả lời | 9,0 | 9,3 | | 9,1 | 9,6 | |
+| Trích dẫn ngoài phạm vi | 300 câu | 0 | 0 | | 0 | 0 | |
+| Giây / câu | 300 câu | 2,13 | 2,28 | | 2,63 | 2,81 | |
+
+So với zero-shot (lần chạy 2), adapter 20% vẫn giảm trả lời bừa từ 0,795 xuống 0,398 (k=1, p = 2,3e-10) và từ 0,699
+xuống 0,410 (k=3, p = 3,0e-6).
+
+**Nhận xét**
+
+- **Tỉ lệ mẫu từ chối điều khiển đánh đổi giữa hai loại lỗi.** Giảm từ 30% xuống 20%: k=1 bớt 8 câu từ chối nhầm
+  (21 → 13) nhưng thêm 16 câu trả lời bừa (17 → 33); k=3 bớt 12 câu từ chối nhầm, thêm 13 câu trả lời bừa. Cả hai chiều
+  đều có ý nghĩa thống kê.
+- **Đúng tổng không khác** (p = 0,26 và 0,74): giảm tỉ lệ chỉ chuyển lỗi từ loại này sang loại kia.
+- **Chọn adapter 30% (lần chạy 5) làm mô hình chính.** Đề tài đo ảo giác bằng tỉ lệ trả lời bừa trên câu không có đáp
+  án; trong RAG, câu trả lời sai kèm trích dẫn nguy hiểm hơn câu từ chối. Lựa chọn dựa trên val nội bộ, không dùng tập
+  test. Khi gắn adapter từ output notebook 03 trên Kaggle, chọn version của lần chạy 5 (`eval_loss` 0,1906).

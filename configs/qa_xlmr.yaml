@@ -1,0 +1,52 @@
+# Cấu hình đọc hiểu trích xuất (Extractive QA) với XLM-RoBERTa-base, baseline đa ngôn ngữ (US2 - T028).
+# Người sở hữu: Hà Huy Hưng
+# Mọi siêu tham số của reader nằm ở đây (Constitution, Nguyên tắc I). Ablation đổi đúng một khóa qua
+# --override, ví dụ: --override model.max_len=256 model.stride=64
+
+experiment:
+  name: "qa-xlmr-maxlen384"
+  seed: 42
+  output_dir: "outputs/qa-xlmr-maxlen384"
+
+wandb:
+  enabled: true
+  project: "vietnamese-qa-rag"
+  mode: "online"          # "online" | "offline" | "disabled"
+
+data:
+  raw_dir: "data/raw/viquad"                          # scripts/download_data.py --only viquad
+  source_name: "taidng/UIT-ViQuAD2.0"
+  train_file: "train.jsonl"                           # chia Train/Val nội bộ theo tiêu đề bài viết
+  test_file: "validation.jsonl"                       # validation gốc làm Test cuối, không dùng để chọn mô hình
+  wiki_val_titles_path: "data/splits/wiki_val_titles.txt"   # danh sách cố định của US1 (T017)
+  wiki_test_qids_path: "data/splits/wiki_test_qids.txt"
+
+model:
+  model_name: "FacebookAI/xlm-roberta-base"
+  word_segment: false         # XLM-R dùng SentencePiece trên văn bản gốc, không tách từ
+  max_len: 384                # số token tối đa của một cửa sổ (câu hỏi + đoạn văn)
+  stride: 128                 # số token chồng lấp giữa hai cửa sổ liền nhau
+  n_best_size: 20             # số chỉ số start/end điểm cao nhất được xét khi ghép span
+  max_answer_len: 40          # độ dài span tối đa (token)
+  # Lưới dò ngưỡng no-answer τ_null trên Val nội bộ: trả lời khi Δ = s_null − s_best ≤ τ_null.
+  null_threshold_grid: [-6.0, -5.5, -5.0, -4.5, -4.0, -3.5, -3.0, -2.5, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0]
+
+training:
+  learning_rate: 3.0e-5
+  num_train_epochs: 2
+  per_device_train_batch_size: 8
+  per_device_eval_batch_size: 32
+  gradient_accumulation_steps: 2   # batch hiệu dụng 16 trên 1 GPU T4
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  fp16: true                        # T4 không hỗ trợ bfloat16
+  logging_steps: 50
+  eval_steps: 500
+  save_steps: 500
+  save_total_limit: 2
+  metric_for_best_model: "f1"       # F1 overall trên Val nội bộ, sau khi dò τ_null
+
+reader:
+  checkpoint_dir: "checkpoints/qa-xlmr"
+  refusal_text: "Không tìm thấy thông tin trong tài liệu."   # khớp prompt.refusal_text của US3
+  empty_question_text: "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."

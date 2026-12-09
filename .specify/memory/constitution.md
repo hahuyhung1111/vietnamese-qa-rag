@@ -15,7 +15,7 @@ Removed sections: không có
 Templates / tài liệu:
   ✅ .specify/templates/{plan,spec,tasks}-template.md: không nhắc tên thành viên, không cần sửa
   ✅ .claude/skills/speckit-*/SKILL.md: không nhắc tên thành viên, không cần sửa
-  ✅ specs/001-vietnamese-qa-rag/tasks.md: Phase 4 đã chia lại (thêm T069)
+  ✅ specs/001-vietnamese-qa-rag/tasks.md: Phase 4 đã chia lại (thêm T075)
   ✅ specs/001-vietnamese-qa-rag/plan.md: chú thích người phụ trách trong cây thư mục
   ✅ docs/phan_cong.md: ghi chú chia lại ở TV1, thêm mục nhận việc ở TV2 và TV3
   ⚠ README.md (bảng thành viên), docs/bai_bao_can_doc.md, docs/ai-usage.md: còn ghi vai

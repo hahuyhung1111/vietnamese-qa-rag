@@ -65,6 +65,20 @@ def answer(question: str, contexts: list[dict]) -> dict:
 - Khi mô hình quyết định từ chối trả lời (nhận diện theo ngưỡng `no-answer` ở `src/qa/` hoặc nhận diện cụm từ chối ngữ nghĩa ở `src/generation/`), `"cited_ids"` BẮT BUỘC bằng `[]`.
 - Riêng với `src/generation/citation_parser.py`: mọi ký hiệu `[n]` nằm ngoài `[1, len(contexts)]` PHẢI bị loại bỏ khỏi `cited_ids` trước khi trả về.
 
+### Khởi tạo `ExtractiveReader` (`src/qa/reader.py`)
+
+```python
+ExtractiveReader(
+    span_predictor: Callable[[str, Sequence[str]], list[dict]],  # (question, texts) -> [{"text": str, "delta": float}] cho từng đoạn
+    null_threshold: float,                                       # τ_null đã dò trên Val nội bộ
+    refusal_text: str = "Không tìm thấy thông tin trong tài liệu.",
+    empty_question_text: str = "Vui lòng nhập câu hỏi tiếng Việt hợp lệ.",
+)
+```
+
+- `delta` là Δ = s_null − s_best của `src/qa/postprocess.py`. Reader chọn đoạn có Δ nhỏ nhất, trả lời khi Δ ≤ `null_threshold` và span khác rỗng, ngược lại trả `refusal_text` với `cited_ids = []`.
+- Không gọi `span_predictor` khi câu hỏi rỗng hoặc `contexts` rỗng; số phần tử trả về khác số đoạn thì báo `ValueError`.
+
 ---
 
 ## 3. Hợp đồng Hàm Đánh giá Tách biệt (`src/evaluation/`)
@@ -86,7 +100,7 @@ def evaluate_retrieval(
     """Trả về {"overall": {"Recall@1": ..., "MRR@10": ...}, "wiki": {...}, "law": {...}}."""
 ```
 
-### 3.2 `src/evaluation/qa_metrics.py` (Phụ trách: Trần Trung Hiếu)
+### 3.2 `src/evaluation/qa_metrics.py` (Phụ trách: Hà Huy Hưng)
 
 ```python
 def normalize_vietnamese_answer(text: str) -> str: ...

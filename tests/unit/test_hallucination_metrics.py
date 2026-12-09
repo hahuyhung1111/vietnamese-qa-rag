@@ -195,6 +195,29 @@ def test_summary_metrics_per_system_and_domain():
     assert all(isinstance(v, (int, float)) for v in summary.values())
 
 
+def test_records_without_gold_answer_text_are_not_scored_for_em_f1():
+    # Zalo Legal chỉ gán nhãn đoạn liên quan, không có chuỗi đáp án: EM/F1/containment không xác định, không phải 0
+    recs = _small_records()
+    for r in recs:
+        if r["domain"] == "law":
+            r["answers"] = []
+    summary, _ = hm.evaluate_rag_and_hallucination(recs, audit_sample_size=0)
+    s = {k.split("/", 1)[1]: v for k, v in summary.items() if k.startswith("zero_shot/")}
+    for key in ("answer_containment", "em_has_answer", "f1_has_answer", "em", "f1"):
+        assert f"law/{key}" not in s
+    # law vẫn có các chỉ số không cần chuỗi đáp án
+    assert s["law/n"] == 1 and s["law/n_has_answer"] == 1 and s["law/n_has_answer_text"] == 0
+    assert s["law/citation_precision"] == pytest.approx(0.5)
+    assert s["law/false_abstention_rate"] == 0.0
+    # overall: EM/F1/containment chỉ trên câu có chuỗi đáp án (h1, h2) và câu không đáp án (n1, n2)
+    assert s["overall/n_has_answer"] == 3 and s["overall/n_has_answer_text"] == 2
+    assert s["overall/answer_containment"] == pytest.approx(1 / 2)
+    assert s["overall/em_has_answer"] == pytest.approx(1 / 2)
+    assert s["overall/em"] == pytest.approx(2 / 4)
+    assert s["overall/false_abstention_rate"] == pytest.approx(1 / 3)   # từ chối nhầm vẫn tính trên cả law
+    assert s["wiki/n_has_answer_text"] == s["wiki/n_has_answer"] == 2
+
+
 def test_summary_faithfulness_only_on_answered_records():
     scorer = FakeScorer({}, default=0.2)
     summary, _ = hm.evaluate_rag_and_hallucination(_small_records(), nli_scorer=scorer, audit_sample_size=0)

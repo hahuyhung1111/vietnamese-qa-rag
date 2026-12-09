@@ -19,19 +19,122 @@ Quy tắc chọn trên K đoạn ngữ cảnh c_1..c_K (mỗi đoạn được �
 Δ nhỏ nghĩa là điểm span vượt điểm "không có đáp án" nhiều, nên đoạn có Δ nhỏ nhất là đoạn mô hình tự tin
 nhất. τ_null là ngưỡng đã dò trên Val nội bộ (`search_null_threshold`); đúng bằng ngưỡng vẫn trả lời, giống
 SQuAD 2.0 chỉ chọn "không có đáp án" khi Δ > τ.
+
+Dựng từ checkpoint (T038). `make_span_predictor` ghép ba bước thành `span_predictor`:
+
+    featurize(question, context, example_id) -> các cửa sổ trượt của đoạn (lược đồ feature của T032)
+    predict_logits(features)                 -> (start_logits, end_logits), mảng [F, L], một lần cho mọi cửa sổ
+    postprocess_qa_predictions(...)          -> span tốt nhất và Δ của từng đoạn
+
+Đoạn thứ i nhận `example_id = str(i)`, nên hai đoạn trùng nội dung vẫn cho hai kết quả. Đoạn không sinh được cửa
+sổ nào có Δ = +∞ (luôn từ chối). `ExtractiveReader.from_pretrained` đọc `qa_meta.json` (τ_null, `max_len`, `stride`,
+`n_best_size`, `max_answer_len`, tách từ) rồi gọi `build_span_predictor` để nạp tokenizer và mô hình.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
+from src.qa.postprocess import postprocess_qa_predictions
 from src.runtime import validate_grounded_answer
 
 SpanPredictor = Callable[[str, Sequence[str]], Sequence[Mapping[str, Any]]]
+Featurize = Callable[[str, str, str], Sequence[Mapping[str, Any]]]
+PredictLogits = Callable[[Sequence[Mapping[str, Any]]], tuple[Any, Any]]
 
 DEFAULT_REFUSAL_TEXT = "Không tìm thấy thông tin trong tài liệu."
 DEFAULT_EMPTY_QUESTION_TEXT = "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."
+
+
+def make_span_predictor(
+    featurize: Featurize, predict_logits: PredictLogits, *, n_best_size: int, max_answer_len: int
+) -> SpanPredictor:
+    """Ghép cửa sổ trượt, mô hình và hậu xử lý thành `span_predictor(question, texts) -> [{"text", "delta"}]`.
+
+    Args:
+        featurize: `(question, context, example_id) -> list feature`; mỗi feature có ít nhất `example_id` và
+            `offset_mapping` (None ở token không thuộc đoạn), đúng lược đồ 6 trường của `sliding_window.py`.
+        predict_logits: `features -> (start_logits, end_logits)` dạng [F, L].
+        n_best_size, max_answer_len: tham số của `postprocess_qa_predictions` (lấy từ `qa_meta.json`).
+
+    Returns:
+        Hàm trả một `{"text", "delta"}` cho mỗi đoạn, đúng thứ tự `texts`; không gọi mô hình nếu không có cửa sổ.
+    """
+
+    def predict(question: str, texts: Sequence[str]) -> list[dict[str, Any]]:
+        ids = [str(i) for i in range(len(texts))]
+        contexts = dict(zip(ids, (str(t) for t in texts)))
+        features: list[Mapping[str, Any]] = []
+        for example_id, text in contexts.items():
+            features.extend(featurize(question, text, example_id))
+        if not features:
+            return [{"text": "", "delta": math.inf} for _ in ids]
+        start, end = predict_logits(features)
+        results = postprocess_qa_predictions(
+            features, start, end, contexts, n_best_size=n_best_size, max_answer_len=max_answer_len
+        )
+        return [
+            {"text": str(results[i]["text"]), "delta": float(results[i]["delta"])} if i in results
+            else {"text": "", "delta": math.inf}
+            for i in ids
+        ]
+
+    return predict
+
+
+def _windowing_factory() -> Callable[[Any, Mapping[str, Any]], Featurize]:
+    """Điểm nối với cửa sổ trượt của T032 (`src/qa/sliding_window.py`, Nguyễn Bảo Duy).
+
+    Trả hàm `(tokenizer, meta) -> featurize`, dùng đúng tách từ (`meta["word_segment"]`, `meta["segmenter"]`) và
+    cửa sổ (`meta["max_len"]`, `meta["stride"]`) của checkpoint.
+    """
+    raise NotImplementedError(
+        "build_span_predictor cần cửa sổ trượt của T032 (src/qa/sliding_window.py); nối vào _windowing_factory "
+        "khi module này có trên main"
+    )
+
+
+def build_span_predictor(
+    checkpoint_dir: str | Path, meta: Mapping[str, Any], *, batch_size: int = 32, device: str | None = None
+) -> SpanPredictor:
+    """Nạp tokenizer và mô hình từ `checkpoint_dir`, trả `span_predictor` theo tham số trong `meta`.
+
+    Args:
+        checkpoint_dir: thư mục `save_qa_checkpoint` đã ghi (mô hình, tokenizer, `qa_meta.json`).
+        meta: nội dung `qa_meta.json`, có thể đã ghi đè `max_len`/`stride` để ablation lúc suy luận.
+        batch_size: số cửa sổ mỗi lô khi suy luận.
+        device: "cuda" hoặc "cpu"; mặc định dùng GPU nếu có.
+    """
+    make_featurize = _windowing_factory()  # báo lỗi trước khi tải mô hình nếu chưa có cửa sổ trượt
+
+    import torch
+    from transformers import AutoModelForQuestionAnswering, AutoTokenizer
+
+    from src.qa.trainer import _predict_logits
+
+    tokenizer = AutoTokenizer.from_pretrained(str(checkpoint_dir))
+    model = AutoModelForQuestionAnswering.from_pretrained(str(checkpoint_dir))
+    run_device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    model.to(run_device)
+    pad_token_id = int(tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 0)
+
+    def predict_logits(features: Sequence[Mapping[str, Any]]) -> tuple[Any, Any]:
+        return _predict_logits(model, features, batch_size=batch_size, pad_token_id=pad_token_id,
+                               device=run_device, use_amp=run_device.type == "cuda")
+
+    return make_span_predictor(make_featurize(tokenizer, meta), predict_logits,
+                               n_best_size=int(meta["n_best_size"]), max_answer_len=int(meta["max_answer_len"]))
+
+
+def check_window(max_len: int, stride: int) -> tuple[int, int]:
+    """Kiểm tra cửa sổ trượt: `max_len > 0` và `0 ≤ stride < max_len`; trả về cặp số nguyên."""
+    max_len, stride = int(max_len), int(stride)
+    if max_len <= 0 or not 0 <= stride < max_len:
+        raise ValueError(f"Cửa sổ trượt không hợp lệ: max_len={max_len}, stride={stride} (cần 0 ≤ stride < max_len)")
+    return max_len, stride
 
 
 class ExtractiveReader:
@@ -56,6 +159,38 @@ class ExtractiveReader:
         self.null_threshold = float(null_threshold)
         self.refusal_text = refusal_text
         self.empty_question_text = empty_question_text
+
+    @classmethod
+    def from_pretrained(
+        cls,
+        checkpoint_dir: str | Path,
+        *,
+        null_threshold: float | None = None,
+        max_len: int | None = None,
+        stride: int | None = None,
+        refusal_text: str = DEFAULT_REFUSAL_TEXT,
+        empty_question_text: str = DEFAULT_EMPTY_QUESTION_TEXT,
+        **predictor_kwargs: Any,
+    ) -> ExtractiveReader:
+        """Dựng reader từ checkpoint của `train_extractive_qa`.
+
+        τ_null và cửa sổ trượt lấy từ `qa_meta.json`; truyền `null_threshold`, `max_len`, `stride` để ghi đè (ablation
+        lúc suy luận). Cửa sổ sai báo `ValueError` trước khi nạp mô hình. `predictor_kwargs` (vd. `batch_size`,
+        `device`) chuyển cho `build_span_predictor`.
+
+        Raises:
+            FileNotFoundError: không có `qa_meta.json`.
+            ValueError: meta thiếu khóa bắt buộc hoặc cửa sổ trượt không hợp lệ.
+        """
+        from src.qa.trainer import load_qa_meta
+
+        meta = dict(load_qa_meta(checkpoint_dir))
+        window = check_window(meta["max_len"] if max_len is None else max_len,
+                              meta["stride"] if stride is None else stride)
+        meta["max_len"], meta["stride"] = window
+        tau = float(meta["null_threshold"] if null_threshold is None else null_threshold)
+        predictor = build_span_predictor(checkpoint_dir, meta, **predictor_kwargs)
+        return cls(predictor, tau, refusal_text=refusal_text, empty_question_text=empty_question_text)
 
     def _refuse(self, text: str, contexts: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         return validate_grounded_answer({"answer": text, "cited_ids": []}, contexts, is_abstained=True)

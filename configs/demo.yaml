@@ -24,6 +24,7 @@ retrieval_config: "configs/retrieval.yaml"   # bộ truy hồi US1; miền wiki/
 generation_config: "configs/generation_qlora.yaml"
 use_lora_adapter: true              # false: chạy Qwen zero-shot
 adapter_dir: null                   # thư mục adapter LoRA; null = lora.adapter_dir trong generation_config
+extractive_checkpoint_dir: null     # checkpoint reader trích xuất (có qa_meta.json); null = extractive.checkpoint_dir trong generation_config
 
 empty_question_message: "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."
 

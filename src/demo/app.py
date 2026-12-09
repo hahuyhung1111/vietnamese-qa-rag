@@ -96,7 +96,9 @@ def make_reader_factory(config: Mapping[str, Any]) -> ReaderFactory:
             return RAGGenerator(gen_cfg, use_lora_adapter=bool(config.get("use_lora_adapter", False)))
         from src.qa.reader import ExtractiveReader
 
-        return ExtractiveReader()
+        gen_cfg = load_config(_resolve(config["generation_config"]))
+        checkpoint = config.get("extractive_checkpoint_dir") or gen_cfg["extractive"]["checkpoint_dir"]
+        return ExtractiveReader.from_pretrained(_resolve(checkpoint), refusal_text=gen_cfg["prompt"]["refusal_text"])
 
     return factory
 

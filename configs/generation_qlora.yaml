@@ -87,6 +87,11 @@ eval:
   use_nli: true                     # độ trung thực bằng NLI, chỉ tính ở k chính
   output_dir: "outputs/eval_rag"
 
+# Reader trích xuất cho hệ thống "extractive" (US2, T038): checkpoint của scripts/train_qa.py, có qa_meta.json
+# (τ_null và cửa sổ trượt). Trên Kaggle ghi đè bằng --override extractive.checkpoint_dir=<thư mục input>.
+extractive:
+  checkpoint_dir: "checkpoints/qa-phobert"
+
 # Chấm tay ghép cặp: 50 câu hỏi x (zero-shot, QLoRA) = 100 mẫu
 audit_sample_size: 100
 audit:

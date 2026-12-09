@@ -64,7 +64,8 @@ def test_load_steps_fills_placeholders_and_separates_mock_outputs(tmp_path):
     assert mock["rag"].results_dir == tmp_path / "final_mock" / "runs" / "eval_rag"
     assert "--mock" in mock["rag"].args and f"eval.output_dir={mock['rag'].results_dir}" in mock["rag"].args
     assert mock["retrieval_ablation"].args is None          # giả lập: ablation chạy chung bước retrieval
-    assert mock["extractive_qa"].builtin_mock == "extractive_qa"
+    # T038 đã có scripts/eval_qa.py: bản giả lập chạy script thật với --mock thay cho kết quả dựng sẵn.
+    assert mock["extractive_qa"].builtin_mock is None and "--mock" in mock["extractive_qa"].args
 
 
 def test_step_command_uses_current_python(tmp_path):
@@ -99,7 +100,7 @@ def test_run_step_statuses(tmp_path):
 
 def test_builtin_mock_extractive_qa_writes_contract_summary(tmp_path):
     step = {s.name: s for s in ra.load_steps(_cfg(tmp_path), mock=True)}["extractive_qa"]
-    step = ra.Step(**{**step.__dict__, "script": tmp_path / "khong_co.py"})
+    step = ra.Step(**{**step.__dict__, "script": tmp_path / "khong_co.py", "builtin_mock": "extractive_qa"})
     result = ra.run_step(step, runner=_Runner(0))
     assert result.status == "builtin"
     summary = json.loads((step.results_dir / "summary.json").read_text(encoding="utf-8"))
@@ -316,5 +317,5 @@ def test_mock_end_to_end_runs_real_scripts(tmp_path):
     assert len(_read_csv(final / "extractive_qa.csv")) == 1
     assert len(_read_csv(final / "audit_labels.csv")) == 2 and len(_read_csv(final / "audit_agreement.csv")) == 2
     manifest = json.loads((final / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["mock"] is True and manifest["steps"]["extractive_qa"]["status"] in {"builtin", "ok"}
+    assert manifest["mock"] is True and manifest["steps"]["extractive_qa"]["status"] == "ok"
     assert "GIẢ LẬP" in (final / "README.md").read_text(encoding="utf-8")

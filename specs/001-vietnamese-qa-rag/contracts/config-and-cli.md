@@ -53,6 +53,9 @@ Mọi script huấn luyện và đánh giá nhận tối thiểu `--config <path
   - `python scripts/run_demo.py --config configs/demo.yaml` -> khởi chạy giao diện web Chainlit (`--override share=true`: link công khai qua Cloudflare khi chạy trên Kaggle).
 - **Tích hợp toàn hệ thống (Phase 6)**:
   - `python scripts/reproduce_all.py` -> chạy tuần tự các kịch bản đánh giá và xuất toàn bộ bảng kết quả báo cáo cuối vào `outputs/final_tables/`.
+    - Các bước, tham số và thư mục kết quả nằm trong `configs/reproduce.yaml`. Cờ: `--mock` (giả lập, ghi vào `outputs/final_tables_mock/`), `--steps <tên...>`, `--collect-only` (chỉ dựng bảng từ kết quả có sẵn, vd. chép từ Kaggle về), `--dry-run`. Mỗi bảng ghi ra `.csv`, `.md`, `.tex`; kèm `README.md` (trạng thái từng bước) và `manifest.json`. Mã thoát 1 nếu có bước lỗi.
+    - Bảng truy hồi chép `retrieval_table.{csv,md}` của `scripts/eval_retrieval.py`; bảng RAG đọc `summary.json` của `scripts/eval_rag.py`.
+    - `scripts/eval_qa.py` (T038) PHẢI nhận `--output-dir <thư mục>` (và `--mock`) rồi ghi `<thư mục>/summary.json` dạng `{"models": {"<tên run>": {"overall": {"em", "f1", "count"}, "has_ans": {...}, "no_ans": {...}, "null_threshold": τ}}}` (em/f1 trong [0, 1], cùng định dạng `evaluate_qa`).
 
 ---
 

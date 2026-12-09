@@ -234,12 +234,34 @@ def test_limit_per_domain_is_seeded():
     assert er.limit_per_domain(samples, None, seed=1) == samples
 
 
+def _write_train(path, records):
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8")
+
+
 def test_overlap_with_qlora_training_data_is_rejected(tmp_path):
+    samples = _mock_samples()
+    target = samples[0]
     train = tmp_path / "qlora_train.jsonl"
-    train.write_text(json.dumps({"qid": "viquad_mock_001"}) + "\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="viquad_mock_001"):
-        er.check_no_training_overlap(_mock_samples(), train)
-    er.check_no_training_overlap(_mock_samples(), tmp_path / "khong_co.jsonl")      # không có tệp: bỏ qua
+    # Cùng câu hỏi, khác hoa thường và khoảng trắng, khác mã câu: vẫn là rò rỉ.
+    _write_train(train, [{"qid": "ma_khac", "question": "  " + target["question"].upper().replace(" ", "   ") + " "}])
+    with pytest.raises(ValueError, match=target["qid"]):
+        er.check_no_training_overlap(samples, train)
+    assert er.check_no_training_overlap(samples, tmp_path / "khong_co.jsonl") is None   # không có tệp: bỏ qua
+
+
+def test_overlap_check_ignores_shared_qid_with_different_question(tmp_path):
+    # ViQuAD train và validation đánh mã câu cùng kiểu (0001-0002-0002...): trùng mã nhưng khác câu không phải rò rỉ.
+    samples = _mock_samples()
+    train = tmp_path / "qlora_train.jsonl"
+    _write_train(train, [{"qid": s["qid"], "question": f"Câu hỏi huấn luyện khác số {i}?"}
+                         for i, s in enumerate(samples)])
+    assert er.check_no_training_overlap(samples, train) == len(samples)
+
+
+def test_overlap_check_reports_number_of_training_questions_checked(tmp_path):
+    train = tmp_path / "qlora_train.jsonl"
+    _write_train(train, [{"qid": "a", "question": "Câu một?"}, {"qid": "b", "question": "Câu hai?"}])
+    assert er.check_no_training_overlap(_mock_samples(), train) == 2
 
 
 def test_load_eval_samples_validates_against_corpus(tmp_path):

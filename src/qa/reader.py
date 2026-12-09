@@ -24,6 +24,7 @@ SQuAD 2.0 chỉ chọn "không có đáp án" khi Δ > τ.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from src.runtime import validate_grounded_answer
@@ -32,6 +33,67 @@ SpanPredictor = Callable[[str, Sequence[str]], Sequence[Mapping[str, Any]]]
 
 DEFAULT_REFUSAL_TEXT = "Không tìm thấy thông tin trong tài liệu."
 DEFAULT_EMPTY_QUESTION_TEXT = "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."
+
+
+def build_span_predictor(
+    checkpoint_dir: str | Path,
+    meta: Mapping[str, Any],
+    *,
+    batch_size: int = 16,
+    device: str | None = None,
+    vncorenlp_dir: str | None = None,
+) -> SpanPredictor:
+    """Dựng `span_predictor(question, texts)` từ checkpoint: tokenizer, cửa sổ trượt, mô hình và hậu xử lý.
+
+    Mỗi đoạn trong `texts` được đọc độc lập: cắt thành các cửa sổ trượt (`src/qa/sliding_window.py`), mô hình cho
+    logit start/end từng cửa sổ, `postprocess_qa_predictions` gộp các cửa sổ của một đoạn thành span tốt nhất và
+    Δ = s_null − s_best. Trả về danh sách `{"text", "delta"}` cùng thứ tự với `texts`.
+    """
+    import torch
+    from transformers import AutoModelForQuestionAnswering, AutoTokenizer
+
+    from src.qa.encoding import layout_from_tokenizer, make_encoder, make_segmenter
+    from src.qa.postprocess import postprocess_qa_predictions
+    from src.qa.sliding_window import build_features
+    from src.qa.trainer import _predict_logits
+
+    tokenizer = AutoTokenizer.from_pretrained(str(checkpoint_dir))
+    model = AutoModelForQuestionAnswering.from_pretrained(str(checkpoint_dir))
+    run_device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    model.to(run_device)
+    model.eval()
+    encoder = make_encoder(tokenizer)
+    layout = layout_from_tokenizer(tokenizer)
+    segmenter = make_segmenter(bool(meta["word_segment"]), meta.get("segmenter"), vncorenlp_dir)
+    pad_token_id = int(tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 0)
+    use_amp = run_device.type == "cuda"
+
+    def predict(question: str, texts: Sequence[str]) -> list[dict[str, Any]]:
+        if not texts:
+            return []
+        features: list[dict[str, Any]] = []
+        contexts: dict[str, str] = {}
+        for index, text in enumerate(texts):
+            qid = str(index)
+            contexts[qid] = text
+            sample = {"qid": qid, "question": question, "context": text, "is_impossible": True}
+            features.extend(
+                build_features(
+                    sample, encoder, layout, max_len=int(meta["max_len"]), stride=int(meta["stride"]),
+                    segmenter=segmenter,
+                )
+            )
+        start, end = _predict_logits(
+            model, features, batch_size=batch_size, pad_token_id=pad_token_id, device=run_device, use_amp=use_amp
+        )
+        model.eval()  # _predict_logits đưa mô hình về chế độ train sau khi chạy
+        results = postprocess_qa_predictions(
+            features, start, end, contexts,
+            n_best_size=int(meta["n_best_size"]), max_answer_len=int(meta["max_answer_len"]),
+        )
+        return [{"text": results[str(i)]["text"], "delta": results[str(i)]["delta"]} for i in range(len(texts))]
+
+    return predict
 
 
 class ExtractiveReader:
@@ -56,6 +118,35 @@ class ExtractiveReader:
         self.null_threshold = float(null_threshold)
         self.refusal_text = refusal_text
         self.empty_question_text = empty_question_text
+
+    @classmethod
+    def from_pretrained(
+        cls,
+        checkpoint_dir: str | Path,
+        *,
+        batch_size: int = 16,
+        device: str | None = None,
+        vncorenlp_dir: str | None = None,
+        refusal_text: str = DEFAULT_REFUSAL_TEXT,
+        empty_question_text: str = DEFAULT_EMPTY_QUESTION_TEXT,
+    ) -> ExtractiveReader:
+        """Dựng reader từ checkpoint của `train_extractive_qa` (T038).
+
+        Đọc `qa_meta.json` (qua `src.qa.trainer.load_qa_meta`) để dựng lại đúng cửa sổ trượt (`max_len`, `stride`),
+        bước tách từ, `n_best_size`, `max_answer_len` và τ_null đã dò trên Val nội bộ lúc huấn luyện.
+        """
+        from src.qa.trainer import load_qa_meta
+
+        meta = load_qa_meta(checkpoint_dir)
+        predictor = build_span_predictor(
+            checkpoint_dir, meta, batch_size=batch_size, device=device, vncorenlp_dir=vncorenlp_dir
+        )
+        return cls(
+            predictor,
+            float(meta["null_threshold"]),
+            refusal_text=refusal_text,
+            empty_question_text=empty_question_text,
+        )
 
     def _refuse(self, text: str, contexts: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         return validate_grounded_answer({"answer": text, "cited_ids": []}, contexts, is_abstained=True)

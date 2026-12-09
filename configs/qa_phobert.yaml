@@ -41,11 +41,11 @@ training:
   gradient_accumulation_steps: 1   # batch hiệu dụng 16 trên 1 GPU T4
   warmup_ratio: 0.1
   weight_decay: 0.01
+  max_grad_norm: 1.0
   fp16: true                        # T4 không hỗ trợ bfloat16
   logging_steps: 50
-  eval_steps: 500
-  save_steps: 500
-  save_total_limit: 2
+  eval_steps: 500                   # thẩm định Val sau mỗi 500 bước cập nhật và cuối mỗi epoch;
+                                    # chỉ lưu checkpoint khi F1 tăng (src/qa/trainer.py)
   metric_for_best_model: "f1"       # F1 overall trên Val nội bộ, sau khi dò τ_null
 
 reader:

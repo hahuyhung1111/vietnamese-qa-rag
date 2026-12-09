@@ -79,6 +79,18 @@ ExtractiveReader(
 - `delta` là Δ = s_null − s_best của `src/qa/postprocess.py`. Reader chọn đoạn có Δ nhỏ nhất, trả lời khi Δ ≤ `null_threshold` và span khác rỗng, ngược lại trả `refusal_text` với `cited_ids = []`.
 - Không gọi `span_predictor` khi câu hỏi rỗng hoặc `contexts` rỗng; số phần tử trả về khác số đoạn thì báo `ValueError`.
 
+### Checkpoint reader (`src/qa/trainer.py`, T035)
+
+`train_extractive_qa` chỉ lưu checkpoint khi F1 overall trên Val nội bộ tăng, vào `reader.checkpoint_dir` của config. Thư mục gồm tệp mô hình và tokenizer của Transformers (nạp lại bằng `AutoModelForQuestionAnswering.from_pretrained`) cùng `qa_meta.json`:
+
+```json
+{"model_name": "...", "word_segment": false, "segmenter": null, "max_len": 384, "stride": 128,
+ "n_best_size": 20, "max_answer_len": 40, "null_threshold": -1.5, "metric_for_best_model": "f1",
+ "best_metric": 0.0, "global_step": 0, "epoch": 0, "seed": 42, "val": {"em": 0.0, "f1": 0.0, "...": 0.0}}
+```
+
+- `load_qa_meta(checkpoint_dir) -> dict` đọc tệp này và báo `ValueError` nếu thiếu một trong `model_name`, `word_segment`, `max_len`, `stride`, `n_best_size`, `max_answer_len`, `null_threshold`. `ExtractiveReader.from_pretrained` (T038) dùng nó để dựng lại cửa sổ trượt và τ_null giống lúc huấn luyện.
+
 ---
 
 ## 3. Hợp đồng Hàm Đánh giá Tách biệt (`src/evaluation/`)

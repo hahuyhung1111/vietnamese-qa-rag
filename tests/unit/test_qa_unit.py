@@ -7,6 +7,8 @@ Người sở hữu: Hà Huy Hưng
   Feature giả lập theo lược đồ điểm giao của T032 (tasks.md, Phase 4): `offset_mapping` tính theo ký tự
   của ngữ cảnh gốc, `None` ở token không thuộc ngữ cảnh; token 0 là `<s>` dùng làm điểm null.
 - `configs/qa_{xlmr,phobert}.yaml` (T028, T029): đủ khóa theo contracts/config-and-cli.md.
+- `src/qa/trainer.py` (T035): đọc config, đệm lô, thẩm định + dò τ_null, checkpoint an toàn, vòng lặp huấn
+  luyện trên một mô hình cực nhỏ (CPU, không tải mạng).
 
 Phần dữ liệu (căn span, cửa sổ trượt, chia ViQuAD) do Nguyễn Bảo Duy kiểm thử ở `test_qa_data_unit.py`.
 """
@@ -315,3 +317,269 @@ def test_phobert_config_fits_position_embeddings():
 def test_qa_config_override_works():
     cfg = load_config(ROOT / "configs" / "qa_xlmr.yaml", overrides=["model.max_len=256", "model.stride=64"])
     assert (cfg["model"]["max_len"], cfg["model"]["stride"]) == (256, 64)
+
+
+# =============================================================== trainer (T035)
+# Phần thuần (config, đệm lô, ghép logit, thẩm định, checkpoint) chạy không cần torch. Vòng lặp huấn luyện
+# dùng một BertForQuestionAnswering cực nhỏ khởi tạo ngẫu nhiên từ config (không tải mạng), chạy trên CPU.
+@pytest.fixture(scope="module")
+def tr():
+    from src.qa import trainer
+
+    return trainer
+
+
+@pytest.mark.parametrize("name", ["qa_xlmr", "qa_phobert"])
+def test_training_config_reads_yaml(tr, name):
+    raw = load_config(ROOT / "configs" / f"{name}.yaml")
+    cfg = tr.QATrainingConfig.from_config(raw)
+    assert cfg.model_name == raw["model"]["model_name"]
+    assert (cfg.max_len, cfg.stride) == (raw["model"]["max_len"], raw["model"]["stride"])
+    assert cfg.train_batch_size == raw["training"]["per_device_train_batch_size"]
+    assert cfg.grad_accum == raw["training"]["gradient_accumulation_steps"]
+    assert cfg.null_threshold_grid == tuple(float(t) for t in raw["model"]["null_threshold_grid"])
+    assert cfg.seed == 42 and cfg.fp16 is True and cfg.metric_for_best_model == "f1"
+    assert cfg.checkpoint_dir == Path(raw["reader"]["checkpoint_dir"])
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        "training.per_device_train_batch_size=0",
+        "training.gradient_accumulation_steps=0",
+        "training.num_train_epochs=0",
+        "training.eval_steps=0",
+        "training.metric_for_best_model=loss",
+        "model.null_threshold_grid=[]",
+    ],
+)
+def test_training_config_rejects_invalid_values(tr, override):
+    raw = load_config(ROOT / "configs" / "qa_xlmr.yaml", overrides=[override])
+    with pytest.raises(ValueError):
+        tr.QATrainingConfig.from_config(raw)
+
+
+def test_pad_feature_batch_pads_to_longest(tr):
+    features = [
+        {"input_ids": [0, 5, 6, 2], "attention_mask": [1, 1, 1, 1], "start_positions": 1, "end_positions": 2},
+        {"input_ids": [0, 7, 2], "attention_mask": [1, 1, 1], "start_positions": 0, "end_positions": 0},
+    ]
+    batch = tr.pad_feature_batch(features, [1, 0], pad_token_id=9)
+    assert batch["input_ids"] == [[0, 7, 2, 9], [0, 5, 6, 2]]
+    assert batch["attention_mask"] == [[1, 1, 1, 0], [1, 1, 1, 1]]
+    assert batch["start_positions"] == [0, 1] and batch["end_positions"] == [0, 2]
+    no_labels = tr.pad_feature_batch(features, [0], pad_token_id=9, with_labels=False)
+    assert set(no_labels) == {"input_ids", "attention_mask"}
+
+
+def test_pad_feature_batch_requires_labels_for_training(tr):
+    with pytest.raises(KeyError):
+        tr.pad_feature_batch([{"input_ids": [0, 2], "attention_mask": [1, 1]}], [0], pad_token_id=1)
+
+
+def test_stack_ragged_logits_fills_missing_positions(tr):
+    out = tr.stack_ragged_logits([np.array([[1.0, 2.0]]), np.array([[3.0, 4.0, 5.0], [6.0, 7.0, 8.0]])])
+    assert out.shape == (3, 3)
+    assert out[0, :2].tolist() == [1.0, 2.0] and out[0, 2] == tr.LOGIT_PAD_VALUE
+    assert out[2].tolist() == [6.0, 7.0, 8.0]
+
+
+def test_evaluate_span_logits_tunes_threshold(tr):
+    # q1 có đáp án "Hà Nội" (token 3..4); q2 không có đáp án nhưng span tốt nhất vẫn có điểm cao.
+    features = [_feature("q1", OFFSETS), _feature("q2", OFFSETS)]
+    start = np.stack([_logits(len(OFFSETS), {0: 1.0, 3: 6.0}), _logits(len(OFFSETS), {0: 5.0, 5: 3.0})])
+    end = np.stack([_logits(len(OFFSETS), {0: 1.0, 4: 6.0}), _logits(len(OFFSETS), {0: 5.0, 5: 3.0})])
+    samples = [
+        {"qid": "q1", "answers": ["Hà Nội"], "is_impossible": False},
+        {"qid": "q2", "answers": [], "is_impossible": True},
+    ]
+    report = tr.evaluate_span_logits(
+        features, start, end, contexts={"q1": CONTEXT, "q2": CONTEXT}, samples=samples,
+        grid=[-12.0, 0.0, 12.0], n_best_size=20, max_answer_len=40,
+    )
+    # Δ(q1) = 2 − 12 = −10 phải được trả lời, Δ(q2) = 10 − 6 = 4 phải bị từ chối: chỉ τ = 0 làm được cả hai.
+    assert report["null_threshold"] == 0.0
+    assert report["f1"] == report["em"] == 1.0
+    assert report["has_ans_f1"] == 1.0 and report["no_ans_f1"] == 1.0
+    assert report["count"] == 2
+
+
+class _FakeModel:
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+
+    def save_pretrained(self, path):
+        if self.fail:
+            raise OSError("đĩa đầy")
+        Path(path).mkdir(parents=True, exist_ok=True)
+        (Path(path) / "config.json").write_text("{}", encoding="utf-8")
+        (Path(path) / "model.safetensors").write_bytes(b"0")
+
+
+class _FakeTokenizer:
+    pad_token_id = 0
+
+    def save_pretrained(self, path):
+        Path(path).mkdir(parents=True, exist_ok=True)
+        (Path(path) / "tokenizer_config.json").write_text("{}", encoding="utf-8")
+
+
+def _meta(tau: float = -1.5) -> dict[str, Any]:
+    return {"model_name": "m", "word_segment": False, "max_len": 384, "stride": 128,
+            "n_best_size": 20, "max_answer_len": 40, "null_threshold": tau}
+
+
+def test_save_and_load_qa_checkpoint(tr, tmp_path):
+    ckpt = tmp_path / "qa"
+    tr.save_qa_checkpoint(ckpt, model=_FakeModel(), tokenizer=_FakeTokenizer(), meta=_meta(-1.5))
+    assert (ckpt / "config.json").is_file() and (ckpt / "tokenizer_config.json").is_file()
+    assert tr.load_qa_meta(ckpt)["null_threshold"] == -1.5
+    # Lưu đè bằng checkpoint tốt hơn: thay thế trọn vẹn, không để lại thư mục tạm.
+    tr.save_qa_checkpoint(ckpt, model=_FakeModel(), tokenizer=_FakeTokenizer(), meta=_meta(0.5))
+    assert tr.load_qa_meta(ckpt)["null_threshold"] == 0.5
+    assert [p.name for p in tmp_path.iterdir()] == ["qa"]
+
+
+def test_failed_save_keeps_previous_checkpoint(tr, tmp_path):
+    ckpt = tmp_path / "qa"
+    tr.save_qa_checkpoint(ckpt, model=_FakeModel(), tokenizer=_FakeTokenizer(), meta=_meta(-1.5))
+    with pytest.raises(OSError):
+        tr.save_qa_checkpoint(ckpt, model=_FakeModel(fail=True), tokenizer=_FakeTokenizer(), meta=_meta(0.5))
+    assert tr.load_qa_meta(ckpt)["null_threshold"] == -1.5
+    assert [p.name for p in tmp_path.iterdir()] == ["qa"]
+
+
+def test_save_rejects_incomplete_meta(tr, tmp_path):
+    meta = _meta()
+    del meta["null_threshold"]
+    with pytest.raises(ValueError):
+        tr.save_qa_checkpoint(tmp_path / "qa", model=_FakeModel(), tokenizer=_FakeTokenizer(), meta=meta)
+    assert not (tmp_path / "qa").exists()
+
+
+def test_load_qa_meta_errors(tr, tmp_path):
+    with pytest.raises(FileNotFoundError):
+        tr.load_qa_meta(tmp_path / "khong_co")
+    (tmp_path / "qa").mkdir()
+    (tmp_path / "qa" / tr.QA_META_FILENAME).write_text('{"model_name": "m"}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        tr.load_qa_meta(tmp_path / "qa")
+
+
+# ------------------------------------------------ vòng lặp huấn luyện trên mô hình cực nhỏ
+CLS, SEP, PAD, START_MARK, END_MARK = 1, 2, 0, 7, 8
+
+
+def _toy_example(qid: str, rng: np.random.Generator, answerable: bool) -> tuple[dict, str, dict]:
+    """Một cửa sổ: <s> q q </s> c1..c8 </s>. Đáp án là đoạn từ token 7 tới token 8 (vị trí ngẫu nhiên)."""
+    ctx_ids = [int(t) for t in rng.integers(10, 30, size=8)]
+    if answerable:
+        i = int(rng.integers(0, 6))
+        j = int(rng.integers(i + 1, 8))
+        ctx_ids[i], ctx_ids[j] = START_MARK, END_MARK
+    words = [f"t{t}" for t in ctx_ids]
+    context = " ".join(words)
+    offsets, pos = [], 0
+    for w in words:
+        offsets.append((pos, pos + len(w)))
+        pos += len(w) + 1
+    input_ids = [CLS, int(rng.integers(10, 30)), int(rng.integers(10, 30)), SEP, *ctx_ids, SEP]
+    offset_mapping = [None, None, None, None, *offsets, None]
+    if answerable:
+        s, e = 4 + i, 4 + j
+        answer = context[offsets[i][0]:offsets[j][1]]
+    else:
+        s = e = 0
+        answer = ""
+    feature = {"input_ids": input_ids, "attention_mask": [1] * len(input_ids), "offset_mapping": offset_mapping,
+               "example_id": qid, "start_positions": s, "end_positions": e}
+    sample = {"qid": qid, "answers": [answer] if answer else [], "is_impossible": not answerable}
+    return feature, context, sample
+
+
+def _toy_data(n: int, seed: int, prefix: str):
+    rng = np.random.default_rng(seed)
+    feats, contexts, samples = [], {}, []
+    for k in range(n):
+        f, c, s = _toy_example(f"{prefix}{k}", rng, answerable=k % 4 != 0)
+        feats.append(f)
+        contexts[f["example_id"]] = c
+        samples.append(s)
+    return feats, contexts, samples
+
+
+def _toy_config(tmp_path: Path, **training) -> dict[str, Any]:
+    cfg = load_config(ROOT / "configs" / "qa_xlmr.yaml")
+    cfg["wandb"]["enabled"] = False
+    cfg["experiment"]["seed"] = 0
+    cfg["reader"]["checkpoint_dir"] = str(tmp_path / "ckpt")
+    cfg["training"].update({"learning_rate": 5e-3, "num_train_epochs": 12, "per_device_train_batch_size": 8,
+                            "per_device_eval_batch_size": 16, "gradient_accumulation_steps": 1,
+                            "warmup_ratio": 0.0, "weight_decay": 0.0, "eval_steps": 1000, **training})
+    return cfg
+
+
+def _tiny_model(seed: int = 0):
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    torch.manual_seed(seed)
+    config = transformers.BertConfig(vocab_size=32, hidden_size=32, num_hidden_layers=1, num_attention_heads=2,
+                                     intermediate_size=64, max_position_embeddings=32, pad_token_id=PAD)
+    return transformers.BertForQuestionAnswering(config)
+
+
+def test_training_learns_toy_task_and_saves_best(tr, tmp_path):
+    model = _tiny_model()
+    train = _toy_data(64, seed=1, prefix="tr")
+    val = _toy_data(16, seed=2, prefix="va")
+    summary = tr.train_extractive_qa(
+        _toy_config(tmp_path), train_features=train[0], val_features=val[0], val_contexts=val[1],
+        val_samples=val[2], model=model, tokenizer=_FakeTokenizer(),
+    )
+    losses = summary["epoch_losses"]
+    assert len(losses) == 12 and losses[-1] < 0.5 * losses[0]
+    assert summary["best_metric"] >= 0.9
+    assert summary["best_metric"] == max(h["f1"] for h in summary["history"])
+
+    meta = tr.load_qa_meta(tmp_path / "ckpt")
+    assert meta["null_threshold"] == summary["null_threshold"]
+    assert meta["best_metric"] == summary["best_metric"] and meta["global_step"] == summary["best_step"]
+    from transformers import AutoModelForQuestionAnswering
+
+    reloaded = AutoModelForQuestionAnswering.from_pretrained(tmp_path / "ckpt")
+    assert reloaded.config.hidden_size == 32
+
+
+def test_training_evaluates_every_eval_steps_and_each_epoch(tr, tmp_path):
+    # 64 feature, lô 8, tích lũy 2 → 4 bước cập nhật mỗi epoch; eval_steps=3 → thẩm định ở bước 3, 4, 6, 8.
+    train = _toy_data(64, seed=1, prefix="tr")
+    val = _toy_data(8, seed=2, prefix="va")
+    summary = tr.train_extractive_qa(
+        _toy_config(tmp_path, num_train_epochs=2, gradient_accumulation_steps=2, eval_steps=3),
+        train_features=train[0], val_features=val[0], val_contexts=val[1], val_samples=val[2],
+        model=_tiny_model(), tokenizer=_FakeTokenizer(),
+    )
+    assert [h["step"] for h in summary["history"]] == [3, 4, 6, 8]
+    assert summary["global_steps"] == 8
+
+
+def test_training_is_reproducible_with_same_seed(tr, tmp_path):
+    train = _toy_data(32, seed=1, prefix="tr")
+    val = _toy_data(8, seed=2, prefix="va")
+    runs = []
+    for k in range(2):
+        cfg = _toy_config(tmp_path / str(k), num_train_epochs=2)
+        runs.append(tr.train_extractive_qa(cfg, train_features=train[0], val_features=val[0], val_contexts=val[1],
+                                           val_samples=val[2], model=_tiny_model(), tokenizer=_FakeTokenizer()))
+    assert runs[0]["epoch_losses"] == runs[1]["epoch_losses"]
+    assert runs[0]["history"] == runs[1]["history"]
+
+
+def test_training_rejects_val_sample_without_features(tr, tmp_path):
+    train = _toy_data(8, seed=1, prefix="tr")
+    val = _toy_data(4, seed=2, prefix="va")
+    with pytest.raises(ValueError):
+        tr.train_extractive_qa(
+            _toy_config(tmp_path), train_features=train[0], val_features=val[0][:2], val_contexts=val[1],
+            val_samples=val[2], model=_tiny_model(), tokenizer=_FakeTokenizer(),
+        )

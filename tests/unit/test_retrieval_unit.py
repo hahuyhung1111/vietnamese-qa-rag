@@ -892,3 +892,557 @@ def test_t067_duplicate_qid_impossible_different_context_rejected(tmp_path: Path
 
     with pytest.raises(ValueError, match="qid trùng lặp"):
         build_viquad_domain(viquad_dir, val_ratio=0.5, seed=42)
+
+
+# ---------------------------------------------------------------------------
+# 10. Kiểm thử đơn vị Wave 3: BM25 save/load, BM25 hard negative mining & InfoNCE (T018, T020)
+# ---------------------------------------------------------------------------
+
+
+def test_bm25_save_and_load_roundtrip(tmp_path: Path) -> None:
+    """T018: BM25Retriever lưu và nạp lại từ đĩa cho kết quả truy hồi giống hệt nhau."""
+    from src.retrieval.bm25 import BM25Retriever
+    from tests.mocks import load_mock_corpus
+
+    chunks = list(load_mock_corpus().values())
+    bm25 = BM25Retriever(chunks, k1=1.5, b=0.75, tokenizer_mode="syllable")
+    idx_path = tmp_path / "bm25.pkl"
+    bm25.save(idx_path)
+
+    reloaded = BM25Retriever.load(idx_path)
+    q = "Đại học Quốc gia Hà Nội thành lập theo nghị định nào?"
+    assert reloaded.retrieve(q, k=5) == bm25.retrieve(q, k=5)
+
+
+def test_dpr_mine_bm25_hard_negatives_excludes_positives() -> None:
+    """T020: BM25 hard negative mining luôn loại bỏ 100% positive_ids và trả đúng M đoạn khó."""
+    from src.retrieval.bm25 import BM25Retriever
+    from src.retrieval.dpr_trainer import mine_bm25_hard_negatives
+    from src.runtime import load_jsonl
+    from tests.mocks import load_mock_corpus
+
+    corpus = load_mock_corpus()
+    bm25 = BM25Retriever(list(corpus.values()), tokenizer_mode="syllable")
+    samples = load_jsonl(REPO_ROOT / "tests" / "fixtures" / "mock_wiki_eval.jsonl")
+
+    examples = mine_bm25_hard_negatives(samples, corpus, bm25, num_hard_negatives=2, seed=42)
+    # mock_wiki_eval có 4 câu is_impossible=False và 2 câu is_impossible=True
+    assert len(examples) == 4
+    for ex in examples:
+        assert len(ex.hard_negative_texts) == 2
+        assert ex.positive_text not in ex.hard_negative_texts
+
+
+def test_dpr_infonce_loss_exact_formula() -> None:
+    """T020: Kiểm định công thức InfoNCE với in-batch negatives và hard negatives."""
+    torch = pytest.importorskip("torch")
+    from src.retrieval.dpr_trainer import compute_infonce_loss
+
+    # B = 2, D = 2, M = 1, tau = 0.5
+    q = torch.tensor([[1.0, 0.0], [0.0, 1.0]], dtype=torch.float32)
+    p = torch.tensor([[1.0, 0.0], [0.0, 1.0]], dtype=torch.float32)
+    hn = torch.tensor([[[0.0, 1.0]], [[1.0, 0.0]]], dtype=torch.float32)
+
+    tau = 0.5
+    loss = compute_infonce_loss(q, p, hn, temperature=tau)
+
+    # Với mỗi hàng i: sim(q_i, p_i^+) = 1.0, sim(q_i, p_{j!=i}^+) = 0.0, sim(q_i, hn_i) = 0.0
+    # -> logits mỗi hàng = [2.0, 0.0, 0.0] (hoặc [0.0, 2.0, 0.0]), nhãn đúng ở vị trí điểm 2.0
+    expected = -math.log(math.exp(2.0) / (math.exp(2.0) + math.exp(0.0) + math.exp(0.0)))
+    assert float(loss.item()) == pytest.approx(expected, rel=1e-6)
+
+
+# ---------------------------------------------------------------------------
+# 11. Ca hồi quy Phase 9 Convergence (T069, T070, T071, T072)
+# ---------------------------------------------------------------------------
+
+
+def test_t069_negative_mining_excludes_wiki_val_test_both_bm25_and_fallback() -> None:
+    """T069: Loại mọi đoạn ViQuAD thuộc val/test (kể cả không có positive_ids) khỏi cả BM25 lẫn fallback."""
+    from src.retrieval.bm25 import BM25Retriever
+    from src.retrieval.dpr_trainer import (
+        filter_training_corpus_for_negatives,
+        mine_bm25_hard_negatives,
+    )
+
+    corpus = {
+        "wiki_vq000007_0": {
+            "id": "wiki_vq000007_0",
+            "title": "Thực vật có hoa",
+            "text": "Angiospermae được nhà bác học Paul Hermann định nghĩa vào năm 1690.",
+            "domain": "wiki",
+            "source": "taidng/UIT-ViQuAD2.0",
+        },
+        # Đoạn test có từ khóa khớp rất cao với câu train 0002-0001-0002 nhưng thuộc bài wiki_test
+        "wiki_vq004480_0": {
+            "id": "wiki_vq004480_0",
+            "title": "Đế quốc La Mã Thần thánh",
+            "text": "Angiospermae 1690 định nghĩa nhà bác học trong bài kiểm thử không có positive_ids.",
+            "domain": "wiki",
+            "source": "taidng/UIT-ViQuAD2.0",
+        },
+        "wiki_train_neg_0": {
+            "id": "wiki_train_neg_0",
+            "title": "Thực vật học cổ đại",
+            "text": "Phân loại thực vật học hiện đại kế thừa hệ thống thực vật có hoa.",
+            "domain": "wiki",
+            "source": "taidng/UIT-ViQuAD2.0",
+        },
+        "wiki_distractor_0": {
+            "id": "wiki_distractor_0",
+            "title": "Địa lý Việt Nam",
+            "text": "Việt Nam nằm ở bán đảo Đông Dương thuộc khu vực Đông Nam Á.",
+            "domain": "wiki",
+            "source": "wikimedia/wikipedia:20231101.vi",
+        },
+    }
+    train_samples = [
+        {
+            "qid": "0002-0001-0002",
+            "question": "Angiospermae được nhà bác nào định nghĩa vào năm 1690?",
+            "answers": ["Paul Hermann"],
+            "positive_ids": ["wiki_vq000007_0"],
+            "is_impossible": False,
+            "domain": "wiki",
+        }
+    ]
+
+    # Loại bài viết thuộc wiki_test theo tiêu đề (kể cả khi wiki_vq004480_0 không nằm trong positive_ids)
+    negative_corpus = filter_training_corpus_for_negatives(
+        corpus,
+        excluded_wiki_titles={"Đế quốc La Mã Thần thánh"},
+        keep_chunk_ids={"wiki_vq000007_0"},
+    )
+    assert "wiki_vq004480_0" not in negative_corpus
+
+    # Kiểm định đường BM25 lẫn đường fallback (yêu cầu 2 hard negatives khi BM25 chỉ khớp 1 đoạn sạch)
+    bm25 = BM25Retriever(list(negative_corpus.values()), tokenizer_mode="syllable")
+    examples = mine_bm25_hard_negatives(
+        train_samples,
+        corpus,
+        bm25,
+        num_hard_negatives=2,
+        seed=42,
+        negative_corpus=negative_corpus,
+    )
+    assert len(examples) == 1
+    ex = examples[0]
+    assert ex.positive_id == "wiki_vq000007_0"
+    assert ex.positive_ids == ("wiki_vq000007_0",)
+    assert len(ex.hard_negative_ids) == 2
+    assert "wiki_vq004480_0" not in ex.hard_negative_ids
+    assert set(ex.hard_negative_ids) == {"wiki_train_neg_0", "wiki_distractor_0"}
+
+
+def test_t070_infonce_masks_shared_positive_and_multi_positive_in_batch() -> None:
+    """T070: InfoNCE loại đoạn đồng-positive khỏi in-batch negatives nhưng vẫn giữ BM25 hard negatives."""
+    torch = pytest.importorskip("torch")
+    from src.retrieval.dpr_trainer import compute_infonce_loss
+
+    tau = 0.5
+    # Ca 1: Hai câu hỏi dùng chung đúng 1 đoạn positive ("p_shared")
+    q = torch.tensor([[1.0, 0.0], [1.0, 0.0]], dtype=torch.float32)
+    p = torch.tensor([[1.0, 0.0], [1.0, 0.0]], dtype=torch.float32)
+    hn = torch.tensor([[[0.0, 1.0]], [[0.0, 1.0]]], dtype=torch.float32)
+
+    loss_shared = compute_infonce_loss(
+        q,
+        p,
+        hn,
+        temperature=tau,
+        pos_ids=["p_shared", "p_shared"],
+        query_positive_id_sets=[{"p_shared"}, {"p_shared"}],
+    )
+    # Cột đồng-positive j != i bị che (-inf) -> mỗi hàng chỉ còn [2.0 (pos), 0.0 (hard_neg)]
+    expected_shared = -math.log(math.exp(2.0) / (math.exp(2.0) + math.exp(0.0)))
+    assert float(loss_shared.item()) == pytest.approx(expected_shared, rel=1e-6)
+
+    # Ca 2: Câu 0 có nhiều đoạn đúng {"p1", "p2"}, câu 1 chọn "p2" làm positive
+    q2 = torch.tensor([[1.0, 0.0], [0.0, 1.0]], dtype=torch.float32)
+    p2 = torch.tensor([[1.0, 0.0], [0.0, 1.0]], dtype=torch.float32)
+    hn2 = torch.tensor([[[0.0, 1.0]], [[1.0, 0.0]]], dtype=torch.float32)
+
+    loss_multi = compute_infonce_loss(
+        q2,
+        p2,
+        hn2,
+        temperature=tau,
+        pos_ids=["p1", "p2"],
+        query_positive_id_sets=[{"p1", "p2"}, {"p2"}],
+    )
+    # Hàng 0: p2 thuộc positive_ids của câu 0 -> che cột 1 (-inf), còn [2.0 (p1), 0.0 (hn0)]
+    loss_row0 = -math.log(math.exp(2.0) / (math.exp(2.0) + math.exp(0.0)))
+    # Hàng 1: p1 KHÔNG thuộc positive_ids của câu 1 -> giữ cả in-batch neg [0.0 (p1), 2.0 (p2), 0.0 (hn1)]
+    loss_row1 = -math.log(math.exp(2.0) / (math.exp(2.0) + math.exp(0.0) + math.exp(0.0)))
+    assert float(loss_multi.item()) == pytest.approx(0.5 * (loss_row0 + loss_row1), rel=1e-6)
+
+
+def test_t071_dpr_checkpoint_layout_overwrite_incomplete_and_segmenter(tmp_path: Path) -> None:
+    """T071: Ghi đè dual <-> shared sạch layout cũ, phát hiện checkpoint lỗi và khôi phục word_segmenter."""
+    from src.retrieval.dense import resolve_dpr_checkpoint_layout
+    from src.retrieval.dpr_trainer import save_dpr_checkpoint
+
+    class _DummyModel:
+        def __init__(self, tag: str) -> None:
+            self.tag = tag
+
+        def save_pretrained(self, out_dir: Path) -> None:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "config.json").write_text(f'{{"tag": "{self.tag}"}}', encoding="utf-8")
+            (out_dir / "model.safetensors").write_bytes(b"weights")
+            (out_dir / "tokenizer_config.json").write_text("{}", encoding="utf-8")
+
+    ckpt = tmp_path / "dpr_ckpt"
+    tok = _DummyModel("tok")
+
+    # 1. Lưu dual encoder với word_segmenter="underthesea"
+    save_dpr_checkpoint(
+        ckpt,
+        query_encoder=_DummyModel("q"),
+        passage_encoder=_DummyModel("p"),
+        tokenizer=tok,
+        shared_encoder=False,
+        meta={"max_len": 256, "pooling": "mean", "word_segment": True, "word_segmenter": "underthesea"},
+    )
+    layout_dual = resolve_dpr_checkpoint_layout(ckpt)
+    assert layout_dual["shared_encoder"] is False
+    assert layout_dual["query_dir"] == ckpt / "query_encoder"
+    assert layout_dual["passage_dir"] == ckpt / "passage_encoder"
+    assert layout_dual["word_segmenter"] == "underthesea"
+
+    # 2. Ghi đè cùng thư mục sang shared encoder -> phải dọn query_encoder/ và passage_encoder/ cũ
+    save_dpr_checkpoint(
+        ckpt,
+        query_encoder=_DummyModel("shared"),
+        passage_encoder=_DummyModel("shared"),
+        tokenizer=tok,
+        shared_encoder=True,
+        meta={"max_len": 256, "pooling": "cls", "word_segment": True, "word_segmenter": "py_vncorenlp"},
+    )
+    assert not (ckpt / "query_encoder").exists()
+    assert not (ckpt / "passage_encoder").exists()
+    layout_shared = resolve_dpr_checkpoint_layout(ckpt)
+    assert layout_shared["shared_encoder"] is True
+    assert layout_shared["query_dir"] == ckpt / "encoder"
+    assert layout_shared["passage_dir"] == ckpt / "encoder"
+    assert layout_shared["word_segmenter"] == "py_vncorenlp"
+    assert layout_shared["pooling"] == "cls"
+
+    # 3. Ghi đè ngược lại shared -> dual -> phải dọn encoder/ cũ
+    save_dpr_checkpoint(
+        ckpt,
+        query_encoder=_DummyModel("q2"),
+        passage_encoder=_DummyModel("p2"),
+        tokenizer=tok,
+        shared_encoder=False,
+        meta={"max_len": 256, "pooling": "mean", "word_segment": True, "word_segmenter": "underthesea"},
+    )
+    assert not (ckpt / "encoder").exists()
+    assert resolve_dpr_checkpoint_layout(ckpt)["shared_encoder"] is False
+
+    # 4. Checkpoint không đầy đủ (thiếu passage_encoder/) -> bắt buộc báo FileNotFoundError
+    import shutil
+
+    shutil.rmtree(ckpt / "passage_encoder")
+    with pytest.raises(FileNotFoundError):
+        resolve_dpr_checkpoint_layout(ckpt)
+
+    # 5. Checkpoint cũ không có dpr_meta.json vẫn nạp hợp lệ
+    legacy_ckpt = tmp_path / "legacy_ckpt"
+    _DummyModel("legacy_enc").save_pretrained(legacy_ckpt / "encoder")
+    legacy_layout = resolve_dpr_checkpoint_layout(legacy_ckpt)
+    assert legacy_layout["shared_encoder"] is True
+    assert legacy_layout["query_dir"] == legacy_ckpt / "encoder"
+
+
+def test_t072_grad_accum_sample_normalization_and_amp_skipped_step() -> None:
+    """T072: Gradient tích lũy chuẩn theo số mẫu trên nhóm cuối ngắn; AMP bỏ qua bước không tăng scheduler."""
+    torch = pytest.importorskip("torch")
+    from src.retrieval.dpr_trainer import (
+        build_accumulation_windows,
+        step_optimizer_and_scheduler_amp,
+    )
+
+    # Kiểm tra chia cửa sổ tích lũy: 5 mẫu, batch_size=2, grad_accum=2 -> [[0,1],[2,3]] và [[4]]
+    windows = build_accumulation_windows([0, 1, 2, 3, 4], batch_size=2, grad_accum=2)
+    assert windows == [[[0, 1], [2, 3]], [[4]]]
+
+    # Đối chiếu gradient tích lũy cửa sổ có microbatch cuối ngắn ([2, 1] = 3 mẫu) với full-batch 3 mẫu
+    torch.manual_seed(0)
+    x = torch.randn(3, 4)
+    y = torch.randn(3, 1)
+
+    w_full = torch.nn.Linear(4, 1)
+    w_accum = torch.nn.Linear(4, 1)
+    w_accum.load_state_dict(w_full.state_dict())
+
+    # Full batch 3 mẫu
+    loss_full = torch.nn.functional.mse_loss(w_full(x), y, reduction="mean")
+    loss_full.backward()
+
+    # Tích lũy 2 microbatch kích thước 2 và 1 chuẩn hóa theo tổng số mẫu cửa sổ = 3
+    win = [[0, 1], [2]]
+    total_n = sum(len(mb) for mb in win)
+    for mb in win:
+        mb_loss = torch.nn.functional.mse_loss(w_accum(x[mb]), y[mb], reduction="mean")
+        (mb_loss * (len(mb) / float(total_n))).backward()
+
+    assert torch.allclose(w_full.weight.grad, w_accum.weight.grad, atol=1e-6)
+    assert torch.allclose(w_full.bias.grad, w_accum.bias.grad, atol=1e-6)
+
+    # Kiểm tra AMP bỏ qua bước (scale giảm) -> scheduler KHÔNG được gọi
+    class _FakeScaler:
+        def __init__(self, drop_scale: bool) -> None:
+            self._scale = 1024.0
+            self._drop_scale = drop_scale
+
+        def unscale_(self, optimizer) -> None:
+            pass
+
+        def get_scale(self) -> float:
+            return self._scale
+
+        def step(self, optimizer) -> None:
+            if not self._drop_scale:
+                optimizer.step()
+
+        def update(self) -> None:
+            if self._drop_scale:
+                self._scale /= 2.0
+
+    class _CountingScheduler:
+        def __init__(self) -> None:
+            self.steps = 0
+
+        def step(self) -> None:
+            self.steps += 1
+
+    opt = torch.optim.SGD(w_accum.parameters(), lr=0.01)
+    sched = _CountingScheduler()
+
+    stepped_overflow = step_optimizer_and_scheduler_amp(
+        optimizer=opt,
+        scheduler=sched,
+        scaler=_FakeScaler(drop_scale=True),
+        params=list(w_accum.parameters()),
+        max_grad_norm=1.0,
+        use_amp=True,
+    )
+    assert stepped_overflow is False
+    assert sched.steps == 0
+
+    stepped_ok = step_optimizer_and_scheduler_amp(
+        optimizer=opt,
+        scheduler=sched,
+        scaler=_FakeScaler(drop_scale=False),
+        params=list(w_accum.parameters()),
+        max_grad_norm=1.0,
+        use_amp=True,
+    )
+    assert stepped_ok is True
+    assert sched.steps == 1
+
+
+# ---------------------------------------------------------------------------
+# 12. Ca hồi quy Phase 10 Convergence (T073, T074)
+# ---------------------------------------------------------------------------
+
+
+def test_t073_processed_only_cli_protection_and_id_conflict(tmp_path: Path) -> None:
+    """T073: Đường CLI chỉ có data/processed/ vẫn chặn bài test không đáp án, báo lỗi thiếu holdout & xung đột ID."""
+    from scripts.train_dpr import _load_training_inputs
+    from src.runtime import save_jsonl
+
+    proc = tmp_path / "processed"
+    splits = tmp_path / "splits"
+    splits.mkdir(parents=True, exist_ok=True)
+    (splits / "wiki_val_titles.txt").write_text("Bài Val\n", encoding="utf-8")
+
+    corpus_rows = [
+        {
+            "id": "wiki_tr_0",
+            "title": "Bài Train",
+            "text": "Nội dung bài train.",
+            "domain": "wiki",
+            "source": "taidng/UIT-ViQuAD2.0",
+        },
+        {
+            "id": "wiki_val_0",
+            "title": "Bài Val",
+            "text": "Nội dung bài val.",
+            "domain": "wiki",
+            "source": "taidng/UIT-ViQuAD2.0",
+        },
+        # Bài test chỉ có câu is_impossible=True (không có positive_ids trong wiki_test.jsonl)
+        {
+            "id": "wiki_test_imp_only_0",
+            "title": "Bài Test Chỉ Impossible",
+            "text": "Nội dung bài test không có positive_ids.",
+            "domain": "wiki",
+            "source": "taidng/UIT-ViQuAD2.0",
+        },
+        {
+            "id": "wiki_wp_0",
+            "title": "Bài Nhiễu Wikipedia",
+            "text": "Nội dung bài nhiễu Wikipedia hợp lệ.",
+            "domain": "wiki",
+            "source": "wikimedia/wikipedia:20231101.vi",
+        },
+    ]
+    save_jsonl(proc / "corpus.jsonl", corpus_rows)
+    save_jsonl(
+        proc / "wiki_train_qa.jsonl",
+        [
+            {
+                "qid": "q_tr",
+                "question": "Câu train?",
+                "answers": ["train"],
+                "positive_ids": ["wiki_tr_0"],
+                "is_impossible": False,
+                "domain": "wiki",
+            }
+        ],
+    )
+    save_jsonl(
+        proc / "wiki_val.jsonl",
+        [
+            {
+                "qid": "q_val",
+                "question": "Câu val?",
+                "answers": ["val"],
+                "positive_ids": ["wiki_val_0"],
+                "is_impossible": False,
+                "domain": "wiki",
+            }
+        ],
+    )
+    save_jsonl(
+        proc / "wiki_test.jsonl",
+        [
+            {
+                "qid": "q_test_imp",
+                "question": "Câu test không đáp án?",
+                "answers": [],
+                "positive_ids": [],
+                "is_impossible": True,
+                "domain": "wiki",
+            }
+        ],
+    )
+
+    cfg = {
+        "data": {
+            "corpus_path": str(proc / "corpus.jsonl"),
+            "train_paths": {"wiki": str(proc / "wiki_train_qa.jsonl")},
+            "val_paths": {"wiki": str(proc / "wiki_val.jsonl")},
+            "eval_paths": {"wiki": str(proc / "wiki_test.jsonl")},
+            "splits_dir": str(splits),
+            "raw_viquad_val_path": str(tmp_path / "nonexistent_raw_val.jsonl"),
+        }
+    }
+
+    # 1. Đường CLI chỉ có data/processed/ (không có data/raw/) vẫn loại được bài test chỉ impossible
+    _, neg_corpus, _ = _load_training_inputs(cfg, mock_mode=False)
+    assert "wiki_tr_0" in neg_corpus
+    assert "wiki_wp_0" in neg_corpus
+    assert "wiki_val_0" not in neg_corpus
+    assert "wiki_test_imp_only_0" not in neg_corpus
+
+    # 2. Thiếu thông tin tập giữ lại (không có wiki_test.jsonl và không có raw_viquad_val) -> báo ValueError
+    cfg_missing = {
+        "data": {
+            **cfg["data"],
+            "eval_paths": {"wiki": str(tmp_path / "missing_wiki_test.jsonl")},
+        }
+    }
+    with pytest.raises(ValueError, match="Thiếu thông tin tập giữ lại"):
+        _load_training_inputs(cfg_missing, mock_mode=False)
+
+    # 3. Xung đột ID: wiki_train positive trùng với wiki_val positive -> báo ValueError trước khi train
+    save_jsonl(
+        proc / "wiki_train_conflict.jsonl",
+        [
+            {
+                "qid": "q_conflict",
+                "question": "Câu xung đột?",
+                "answers": ["val"],
+                "positive_ids": ["wiki_val_0"],
+                "is_impossible": False,
+                "domain": "wiki",
+            }
+        ],
+    )
+    cfg_conflict = {
+        "data": {
+            **cfg["data"],
+            "train_paths": {"wiki": str(proc / "wiki_train_conflict.jsonl")},
+        }
+    }
+    with pytest.raises(ValueError, match="Xung đột dữ liệu"):
+        _load_training_inputs(cfg_conflict, mock_mode=False)
+
+
+def test_t074_checkpoint_integrity_and_atomic_overwrite_on_write_error(tmp_path: Path) -> None:
+    """T074: Từ chối encoder thiếu trọng số/tokenizer và bảo toàn checkpoint cũ khi lỗi ghi giữa chừng."""
+    from src.retrieval.dense import resolve_dpr_checkpoint_layout
+    from src.retrieval.dpr_trainer import save_dpr_checkpoint
+
+    # 1. Thư mục chỉ có config.json (thiếu trọng số và tokenizer) -> báo FileNotFoundError
+    only_cfg = tmp_path / "only_cfg"
+    (only_cfg / "encoder").mkdir(parents=True)
+    (only_cfg / "encoder" / "config.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(FileNotFoundError):
+        resolve_dpr_checkpoint_layout(only_cfg)
+
+    # 2. Có config.json + tokenizer nhưng thiếu trọng số -> báo FileNotFoundError
+    no_weights = tmp_path / "no_weights"
+    (no_weights / "encoder").mkdir(parents=True)
+    (no_weights / "encoder" / "config.json").write_text("{}", encoding="utf-8")
+    (no_weights / "encoder" / "tokenizer_config.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(FileNotFoundError):
+        resolve_dpr_checkpoint_layout(no_weights)
+
+    # 3. Ghi checkpoint dual hợp lệ trước, sau đó giả lập lỗi khi đổi sang shared -> bản dual cũ còn nguyên vẹn
+    class _GoodModel:
+        def __init__(self, tag: str) -> None:
+            self.tag = tag
+
+        def save_pretrained(self, out_dir: Path) -> None:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "config.json").write_text(f'{{"tag": "{self.tag}"}}', encoding="utf-8")
+            (out_dir / "model.safetensors").write_bytes(b"ok")
+            (out_dir / "tokenizer_config.json").write_text("{}", encoding="utf-8")
+
+    class _FailingModel:
+        def save_pretrained(self, out_dir: Path) -> None:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "config.json").write_text("{}", encoding="utf-8")
+            raise OSError("Giả lập lỗi đĩa giữa chừng khi lưu checkpoint")
+
+    ckpt = tmp_path / "atomic_ckpt"
+    save_dpr_checkpoint(
+        ckpt,
+        query_encoder=_GoodModel("q_old"),
+        passage_encoder=_GoodModel("p_old"),
+        tokenizer=_GoodModel("tok_old"),
+        shared_encoder=False,
+        meta={"max_len": 256, "pooling": "mean", "word_segment": True, "word_segmenter": "underthesea"},
+    )
+
+    with pytest.raises(OSError, match="Giả lập lỗi đĩa"):
+        save_dpr_checkpoint(
+            ckpt,
+            query_encoder=_FailingModel(),
+            passage_encoder=_FailingModel(),
+            tokenizer=_GoodModel("tok_new"),
+            shared_encoder=True,
+            meta={"max_len": 256, "pooling": "cls", "word_segment": True, "word_segmenter": "py_vncorenlp"},
+        )
+
+    # Checkpoint dual cũ phải còn nguyên vẹn hoàn toàn và nạp được đúng metadata cũ
+    preserved = resolve_dpr_checkpoint_layout(ckpt)
+    assert preserved["shared_encoder"] is False
+    assert preserved["query_dir"] == ckpt / "query_encoder"
+    assert preserved["passage_dir"] == ckpt / "passage_encoder"
+    assert preserved["word_segmenter"] == "underthesea"
+    assert not (ckpt / "encoder").exists()

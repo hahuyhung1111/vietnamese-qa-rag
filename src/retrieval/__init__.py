@@ -62,31 +62,42 @@ __all__: list[str] = [
     "build_corpus_pipeline",
 ]
 
-# Tự động xuất 4 cấp độ truy hồi sau khi Wave 3 (T018, T019, T021, T022) được cài đặt
-try:
-    from src.retrieval.bm25 import BM25Retriever
+# Xuất 4 cấp độ truy hồi và bộ huấn luyện DPR (Wave 3: T018–T022, T069–T072)
+from src.retrieval.bm25 import BM25Retriever
+from src.retrieval.dense import (
+    DenseRetriever,
+    l2_normalize_embeddings,
+    resolve_dpr_checkpoint_layout,
+)
+from src.retrieval.dpr_trainer import (
+    DPRTrainingExample,
+    build_accumulation_windows,
+    compute_infonce_loss,
+    filter_training_corpus_for_negatives,
+    mine_bm25_hard_negatives,
+    save_dpr_checkpoint,
+    step_optimizer_and_scheduler_amp,
+    train_dpr_biencoder,
+)
+from src.retrieval.hybrid import HybridRRFRetriever, reciprocal_rank_fusion
+from src.retrieval.reranker import CrossEncoderReranker
 
-    __all__.append("BM25Retriever")
-except ImportError:
-    pass
-
-try:
-    from src.retrieval.dense import DenseRetriever
-
-    __all__.append("DenseRetriever")
-except ImportError:
-    pass
-
-try:
-    from src.retrieval.hybrid import HybridRRFRetriever
-
-    __all__.append("HybridRRFRetriever")
-except ImportError:
-    pass
-
-try:
-    from src.retrieval.reranker import CrossEncoderReranker
-
-    __all__.append("CrossEncoderReranker")
-except ImportError:
-    pass
+__all__.extend(
+    [
+        "BM25Retriever",
+        "DenseRetriever",
+        "l2_normalize_embeddings",
+        "resolve_dpr_checkpoint_layout",
+        "HybridRRFRetriever",
+        "reciprocal_rank_fusion",
+        "CrossEncoderReranker",
+        "DPRTrainingExample",
+        "build_accumulation_windows",
+        "compute_infonce_loss",
+        "filter_training_corpus_for_negatives",
+        "mine_bm25_hard_negatives",
+        "save_dpr_checkpoint",
+        "step_optimizer_and_scheduler_amp",
+        "train_dpr_biencoder",
+    ]
+)

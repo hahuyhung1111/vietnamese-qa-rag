@@ -24,6 +24,12 @@ data:
   val_paths:
     wiki: "data/processed/wiki_val.jsonl"
     law: "data/processed/law_val.jsonl"
+  splits_dir: "data/splits"
+  split_files:
+    wiki_test: "data/splits/wiki_test_qids.txt"
+    law_test: "data/splits/law_test_qids.txt"
+    law_val: "data/splits/law_val_qids.txt"
+  required_test_domains: ["wiki", "law"]
   index_dir: "indexes"
 
 # Cấp độ 1: BM25 tự cài đặt (Okapi BM25 với Robertson-Zaragoza IDF)
@@ -92,3 +98,14 @@ eval:
   ks: [1, 5, 10, 20]
   mrr_k: 10
   top_k_retrieve: 50
+
+# Cấu hình khảo sát ablation (mỗi biến thể đổi đúng một yếu tố so với cấu hình gốc - Nguyên tắc VI)
+ablation:
+  tokenizers: ["syllable", "word"]
+  rrf_weights:
+    - [0.2, 0.8]
+    - [0.5, 0.5]
+    - [0.8, 0.2]
+  candidate_pool_ks: [10, 20, 50]
+  chunk_sizes: [256, 384, 512]
+  chunk_overlap: 50

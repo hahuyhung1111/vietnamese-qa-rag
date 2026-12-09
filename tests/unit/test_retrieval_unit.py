@@ -1446,3 +1446,311 @@ def test_t074_checkpoint_integrity_and_atomic_overwrite_on_write_error(tmp_path:
     assert preserved["passage_dir"] == ckpt / "passage_encoder"
     assert preserved["word_segmenter"] == "underthesea"
     assert not (ckpt / "encoder").exists()
+
+
+# ---------------------------------------------------------------------------
+# 13. Kiểm thử đơn vị Wave 4: CLI eval_retrieval.py & khảo sát ablation (T025)
+# ---------------------------------------------------------------------------
+
+
+def test_t025_eval_retrieval_cli_mock_all_levels_and_ablations(tmp_path: Path) -> None:
+    """T025: eval_retrieval.py --mock --ablation all đánh giá 4 cấp độ tách biệt theo miền và xuất JSON/CSV/MD."""
+    import json
+
+    from scripts.eval_retrieval import main as eval_retrieval_main
+
+    out_dir = tmp_path / "ret_eval_out"
+    exit_code = eval_retrieval_main(
+        [
+            "--config",
+            str(RETRIEVAL_CONFIG_PATH),
+            "--mock",
+            "--ablation",
+            "all",
+            "--override",
+            f"experiment.output_dir={out_dir.as_posix()}",
+        ]
+    )
+    assert exit_code == 0
+
+    mock_out = out_dir / "mock"
+    json_file = mock_out / "retrieval_results.json"
+    csv_file = mock_out / "retrieval_table.csv"
+    md_file = mock_out / "retrieval_table.md"
+    assert json_file.is_file()
+    assert csv_file.is_file()
+    assert md_file.is_file()
+
+    payload = json.loads(json_file.read_text(encoding="utf-8"))
+    # Đủ 4 cấp độ truy hồi (gồm bm25_syllable, bm25_word, dense_zero_shot, dense_dpr, hybrid_rrf, reranker)
+    assert set(payload["systems"].keys()) == {
+        "bm25_syllable",
+        "bm25_word",
+        "dense_zero_shot",
+        "dense_dpr",
+        "hybrid_rrf",
+        "reranker",
+    }
+    for sys_payload in payload["systems"].values():
+        metrics = sys_payload["metrics"]
+        assert {"overall", "wiki", "law"}.issubset(metrics.keys())
+        for key in ("Recall@1", "Recall@5", "Recall@10", "Recall@20", "MRR@10"):
+            assert 0.0 <= metrics["overall"][key] <= 1.0
+
+    # Đủ 4 trục ablation: tokenizer, rrf_weights, pool_k, chunk_size
+    assert set(payload["ablations"].keys()) == {"tokenizer", "rrf_weights", "pool_k", "chunk_size"}
+    assert len(payload["ablations"]["tokenizer"]) == 2
+    assert len(payload["ablations"]["rrf_weights"]) == 3
+    assert len(payload["ablations"]["pool_k"]) == 3
+    assert len(payload["ablations"]["chunk_size"]) == 3
+
+    md_text = md_file.read_text(encoding="utf-8")
+    assert "Recall@10" in md_text and "MRR@10" in md_text and "Trục ablation" in md_text
+
+
+# ---------------------------------------------------------------------------
+# 14. Ca hồi quy Phase 11 Convergence (T075, T076, T077, T078, T079)
+# ---------------------------------------------------------------------------
+
+
+def test_t075_eval_split_protection_and_fixed_test_qid_verification(tmp_path: Path) -> None:
+    """T075: Mặc định ablation vào val, chặn ablation trên test, kiểm tra thiếu miền và lệch qid test."""
+    from scripts.eval_retrieval import _load_eval_data, resolve_eval_split
+    from src.runtime import save_jsonl
+
+    assert resolve_eval_split(None, ["tokenizer"]) == "val"
+    assert resolve_eval_split(None, []) == "test"
+    with pytest.raises(ValueError, match="Không được chạy khảo sát --ablation"):
+        resolve_eval_split("test", ["tokenizer"])
+
+    proc = tmp_path / "proc"
+    splits = tmp_path / "splits"
+    splits.mkdir(parents=True)
+    save_jsonl(
+        proc / "corpus.jsonl",
+        [
+            {"id": "wiki_1_0", "title": "A", "text": "Nội dung wiki A.", "domain": "wiki", "source": "s"},
+            {"id": "law_1_0", "title": "B", "text": "Nội dung law B.", "domain": "law", "source": "s"},
+        ],
+    )
+    save_jsonl(
+        proc / "wiki_test.jsonl",
+        [{"qid": "wq1", "question": "Q1?", "answers": ["A"], "positive_ids": ["wiki_1_0"], "is_impossible": False, "domain": "wiki"}],
+    )
+    save_jsonl(
+        proc / "law_test.jsonl",
+        [{"qid": "lq1", "question": "Q2?", "answers": [], "positive_ids": ["law_1_0"], "is_impossible": False, "domain": "law"}],
+    )
+    (splits / "wiki_test_qids.txt").write_text("wq1\n", encoding="utf-8")
+    (splits / "law_test_qids.txt").write_text("lq1\n", encoding="utf-8")
+
+    base_cfg = {
+        "data": {
+            "corpus_path": str(proc / "corpus.jsonl"),
+            "eval_paths": {"wiki": str(proc / "wiki_test.jsonl"), "law": str(proc / "law_test.jsonl")},
+            "splits_dir": str(splits),
+            "required_test_domains": ["wiki", "law"],
+        }
+    }
+    # Đủ miền và đúng qid cố định -> hợp lệ
+    _, _, loaded = _load_eval_data(base_cfg, split="test", mock_mode=False)
+    assert len(loaded) == 2
+
+    # Thiếu miền bắt buộc law -> báo lỗi
+    cfg_missing_law = {
+        "data": {**base_cfg["data"], "eval_paths": {"wiki": str(proc / "wiki_test.jsonl")}}
+    }
+    with pytest.raises(ValueError, match="Thiếu dữ liệu tập test"):
+        _load_eval_data(cfg_missing_law, split="test", mock_mode=False)
+
+    # Thay đổi 1 qid trong wiki_test so với danh sách cố định -> báo lỗi
+    (splits / "wiki_test_qids.txt").write_text("wq_khac\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="không khớp danh sách cố định"):
+        _load_eval_data(base_cfg, split="test", mock_mode=False)
+
+
+def test_t076_eval_logs_ablation_metrics_and_wandb_run_id(tmp_path: Path) -> None:
+    """T076: Ghi metric theo miền & từng biến thể ablation lên W&B và lưu run ID vào JSON/Markdown."""
+    import json
+
+    from scripts.eval_retrieval import ALL_ABLATIONS, run_evaluation
+
+    class _FakeWandbConfig(dict):
+        def update(self, mapping, allow_val_change: bool = False) -> None:
+            super().update(mapping)
+
+    class _FakeWandbRun:
+        def __init__(self) -> None:
+            self.id = "run_test_t076"
+            self.config = _FakeWandbConfig()
+            self.logged: list[dict] = []
+
+        def log(self, payload: dict) -> None:
+            self.logged.append(dict(payload))
+
+    cfg = load_config(RETRIEVAL_CONFIG_PATH)
+    cfg["experiment"]["output_dir"] = str(tmp_path / "out_t076")
+    fake_run = _FakeWandbRun()
+
+    summary = run_evaluation(
+        cfg,
+        split="val",
+        requested_systems={"bm25_syllable"},
+        requested_ablations=list(ALL_ABLATIONS),
+        mock_mode=True,
+        wandb_run=fake_run,
+    )
+
+    assert summary["wandb_run_id"] == "run_test_t076"
+    assert fake_run.config["eval_split"] == "val"
+    all_logged_keys = {k for entry in fake_run.logged for k in entry}
+    for axis in ALL_ABLATIONS:
+        assert any(k.startswith(f"ablation/{axis}/") for k in all_logged_keys), f"Thiếu log W&B cho trục {axis}"
+
+    saved_json = json.loads(Path(summary["saved_paths"]["json_path"]).read_text(encoding="utf-8"))
+    assert saved_json["metadata"]["wandb_run_id"] == "run_test_t076"
+    saved_md = Path(summary["saved_paths"]["md_path"]).read_text(encoding="utf-8")
+    assert "run_test_t076" in saved_md
+
+
+def test_t077_pool_k_ablation_passes_exact_10_20_50_to_reranker_scorer() -> None:
+    """T077: Scorer của CrossEncoderReranker nhận đúng 10, 20, 50 đoạn trên corpus đủ lớn (>= 60 đoạn)."""
+    from scripts.eval_retrieval import run_ablations
+
+    chunks = [
+        {
+            "id": f"wiki_{i:03d}_0",
+            "title": f"Bài viết số {i}",
+            "text": f"Việt Nam lịch sử địa lý kinh tế văn hóa đoạn mẫu số {i}.",
+            "domain": "wiki",
+            "source": "test",
+        }
+        for i in range(60)
+    ]
+    corpus_map = {c["id"]: c for c in chunks}
+    samples = [
+        {
+            "qid": "q_pool",
+            "question": "Việt Nam lịch sử địa lý đoạn mẫu số 5?",
+            "answers": ["số 5"],
+            "positive_ids": ["wiki_005_0"],
+            "is_impossible": False,
+            "domain": "wiki",
+        }
+    ]
+
+    observed_sizes: list[int] = []
+
+    def _recording_scorer(query: str, passages: list[str]) -> list[float]:
+        observed_sizes.append(len(passages))
+        return [float(len(passages) - idx) for idx in range(len(passages))]
+
+    cfg = load_config(RETRIEVAL_CONFIG_PATH)
+    cfg["ablation"]["candidate_pool_ks"] = [10, 20, 50]
+
+    abl = run_ablations(
+        cfg,
+        chunks,
+        corpus_map,
+        samples,
+        ["pool_k"],
+        ks=(1, 5, 10, 20),
+        mrr_k=10,
+        top_k_retrieve=50,
+        mock_mode=True,
+        reranker_scorer_override=_recording_scorer,
+    )
+
+    assert observed_sizes == [10, 20, 50]
+    assert [row["effective_pool_k"] for row in abl["pool_k"]] == [10, 20, 50]
+    assert "pool_k=10 < max(ks)=20" in abl["pool_k"][0]["cutoff_rule"]
+
+
+def test_t078_chunk_size_ablation_merges_across_old_boundary_and_filters_answer_evidence() -> None:
+    """T078: Tái phân đoạn ghép nội dung qua ranh giới cũ khi chunk_size lớn và không chấm đúng đoạn thiếu đáp án."""
+    from scripts.eval_retrieval import build_rechunked_corpus_and_samples
+
+    # 18 từ ban đầu bị cắt thành 2 chunk cũ (chunk_size=10, overlap=2): [0..9] và [8..17]
+    words = [f"w{i}" for i in range(18)]
+    old_chunks = [
+        {
+            "id": "wiki_doc1_0",
+            "title": "Bài Mẫu",
+            "text": " ".join(words[0:10]),
+            "domain": "wiki",
+            "source": "taidng/UIT-ViQuAD2.0",
+        },
+        {
+            "id": "wiki_doc1_1",
+            "title": "Bài Mẫu",
+            "text": " ".join(words[8:18]),
+            "domain": "wiki",
+            "source": "taidng/UIT-ViQuAD2.0",
+        },
+    ]
+    samples = [
+        {
+            "qid": "q_ans",
+            "question": "Đáp án nằm ở đầu văn bản là gì?",
+            "answers": ["w1 w2"],
+            "positive_ids": ["wiki_doc1_0"],
+            "is_impossible": False,
+            "domain": "wiki",
+        }
+    ]
+
+    # 1. Với chunk_size=20 -> phải ghép 2 chunk cũ qua ranh giới thành đúng 1 chunk 18 từ không trùng overlap
+    merged_chunks, merged_samples = build_rechunked_corpus_and_samples(
+        old_chunks, samples, chunk_size=20, chunk_overlap=2
+    )
+    assert len(merged_chunks) == 1
+    assert merged_chunks[0]["text"] == " ".join(words)
+    assert merged_samples[0]["positive_ids"] == ["wiki_doc1_0"]
+
+    # 2. Với chunk_size=10 -> tạo 2 đoạn con; đáp án "w1 w2" CHỈ nằm ở đoạn 0 nên đoạn 1 KHÔNG được là positive
+    split_chunks, split_samples = build_rechunked_corpus_and_samples(
+        old_chunks, samples, chunk_size=10, chunk_overlap=2
+    )
+    assert len(split_chunks) == 2
+    assert split_samples[0]["positive_ids"] == ["wiki_doc1_0"]
+    assert "wiki_doc1_1" not in split_samples[0]["positive_ids"]
+
+
+def test_t079_cross_domain_same_qid_preserved_and_same_domain_dup_rejected() -> None:
+    """T079: Hai miền khác nhau dùng chung qid được giữ đủ cả hai; trùng qid cùng miền hoặc positive sai báo lỗi."""
+    from scripts.eval_retrieval import evaluate_single_retriever
+    from src.retrieval.bm25 import BM25Retriever
+
+    chunks = [
+        {"id": "wiki_1_0", "title": "Hà Nội", "text": "Hà Nội là thủ đô Việt Nam.", "domain": "wiki", "source": "s"},
+        {"id": "law_1_0", "title": "Điều 38", "text": "Điều 38 quy định về học phí.", "domain": "law", "source": "s"},
+    ]
+    corpus_ids = {c["id"] for c in chunks}
+    bm25 = BM25Retriever(chunks, tokenizer_mode="syllable")
+
+    # Hai câu khác miền dùng chung qid="shared_001"
+    samples = [
+        {"qid": "shared_001", "question": "Thủ đô Việt Nam?", "answers": ["Hà Nội"], "positive_ids": ["wiki_1_0"], "is_impossible": False, "domain": "wiki"},
+        {"qid": "shared_001", "question": "Học phí điều nào?", "answers": [], "positive_ids": ["law_1_0"], "is_impossible": False, "domain": "law"},
+    ]
+    res = evaluate_single_retriever(
+        bm25, samples, ks=(1, 5), mrr_k=10, top_k_retrieve=5, corpus_ids=corpus_ids
+    )
+    assert res["metrics"]["overall"]["count"] == 2.0
+    assert res["metrics"]["wiki"]["count"] == 1.0
+    assert res["metrics"]["law"]["count"] == 1.0
+    assert res["metrics"]["wiki"]["Recall@1"] == pytest.approx(1.0)
+    assert res["metrics"]["law"]["Recall@1"] == pytest.approx(1.0)
+
+    # Trùng qid trong CÙNG miền -> báo ValueError
+    with pytest.raises(ValueError, match="qid trùng lặp"):
+        evaluate_single_retriever(
+            bm25, [samples[0], samples[0]], ks=(1, 5), mrr_k=10, top_k_retrieve=5, corpus_ids=corpus_ids
+        )
+
+    # positive_ids không tồn tại trong corpus -> báo ValueError
+    bad_sample = {**samples[0], "positive_ids": ["wiki_khong_ton_tai_0"]}
+    with pytest.raises(ValueError, match="không tồn tại trong corpus"):
+        evaluate_single_retriever(
+            bm25, [bad_sample], ks=(1, 5), mrr_k=10, top_k_retrieve=5, corpus_ids=corpus_ids
+        )

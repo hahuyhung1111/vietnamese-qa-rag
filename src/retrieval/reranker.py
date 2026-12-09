@@ -129,8 +129,8 @@ class CrossEncoderReranker:
         if not isinstance(query, str) or not query.strip():
             return []
 
-        pool_k = max(k, self.candidate_pool_k)
-        base_candidates = self.base_retriever.retrieve(query, k=pool_k)
+        # T077: Tách biệt candidate_pool_k (số ứng viên Cross-Encoder chấm lại) khỏi k (số kết quả trả về)
+        base_candidates = self.base_retriever.retrieve(query, k=self.candidate_pool_k)
         if not base_candidates:
             return []
 

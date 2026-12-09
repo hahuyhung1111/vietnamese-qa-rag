@@ -82,7 +82,7 @@
 - [X] T022 [P] [US1] [Nguyễn Bảo Duy] Cài đặt lớp mở rộng `CrossEncoderReranker` dùng `BAAI/bge-reranker-v2-m3` chấm điểm lại tập ứng viên đầu với `fp16` tuân thủ định nghĩa chuẩn tại `data-model.md` cho `RetrievalCandidate.chunk_id`, `RetrievalCandidate.score` trong `src/retrieval/reranker.py`
 - [X] T023 [US1] [Nguyễn Bảo Duy] Xuất giao diện công khai của phân hệ truy hồi trong `src/retrieval/__init__.py` và viết kịch bản CLI chuẩn hóa kho dữ liệu kèm kiểm định chống rò rỉ trong `scripts/build_corpus.py`
 - [X] T024 [P] [US1] [Nguyễn Bảo Duy] Viết kịch bản CLI huấn luyện Bi-encoder DPR từ cấu hình YAML và lưu checkpoint vào `checkpoints/dpr/` trong `scripts/train_dpr.py`
-- [ ] T025 [US1] [Nguyễn Bảo Duy] Viết kịch bản CLI đánh giá so sánh 4 cấp độ truy hồi tách biệt theo từng miền và chạy khảo sát ablation (`chunk_size`, số lượng `k`, trọng số RRF, tách âm tiết vs tách từ) trong `scripts/eval_retrieval.py`
+- [X] T025 [US1] [Nguyễn Bảo Duy] Viết kịch bản CLI đánh giá so sánh 4 cấp độ truy hồi tách biệt theo từng miền và chạy khảo sát ablation (`chunk_size`, số lượng `k`, trọng số RRF, tách âm tiết vs tách từ) trong `scripts/eval_retrieval.py`
 
 **Checkpoint**: User Story 1 (Kho dữ liệu & Hệ thống Truy hồi) vận hành độc lập hoàn chỉnh, sẵn sàng cung cấp `corpus.jsonl`, `*_eval.jsonl` và `Retriever` cho toàn hệ thống.
 
@@ -290,3 +290,15 @@ Wave 3 (Đánh giá & Demo):    T048, T049, T050 -> T051
 
 - [X] T073 [Nguyễn Bảo Duy] Hoàn thiện bảo vệ Wiki val/test trong `scripts/train_dpr.py` và `src/retrieval/dpr_trainer.py`. Nạp thông tin tiêu đề hoặc ID đầy đủ theo cấu hình và cùng bản build corpus, kể cả bài chỉ có câu không đáp án. Báo lỗi trước khi huấn luyện nếu thiếu thông tin đủ để xác định tập giữ lại hoặc Wiki train positive giao với Wiki val/test. Kiểm thử đường CLI chỉ có dữ liệu đã xử lý và ca xung đột ID per T069, FR-003 (partial)
 - [X] T074 [Nguyễn Bảo Duy] Kiểm tra checkpoint DPR có cấu hình, trọng số và tệp tokenizer cần thiết trước khi chọn encoder trong `src/retrieval/dense.py`. Trong `src/retrieval/dpr_trainer.py`, chỉ thay checkpoint cũ sau khi đã ghi và kiểm tra checkpoint mới. Giữ khả năng nạp checkpoint cũ hợp lệ. Kiểm thử encoder chỉ có `config.json`, trọng số thiếu và lỗi ghi trong lúc đổi layout per T071, T024, FR-004 (partial)
+
+
+## Phase 11: Convergence
+
+**Scope**: Kiểm Wave 4 (T025).
+
+- [X] T075 [Nguyễn Bảo Duy] CRITICAL — Bảo vệ tập test trong `scripts/eval_retrieval.py` và `configs/retrieval.yaml`. Mặc định vào val khi yêu cầu khảo sát ablation và giữ test cho đánh giá cuối. Trước khi chạy test, đối chiếu qid duy nhất của Wiki/Law với các danh sách test cố định tương ứng và báo lỗi khi miền bắt buộc, danh sách hoặc qid không khớp. Thêm ca CLI cho mặc định ablation, test thiếu miền và test qid bị thay per Constitution VI, T025, FR-005 (contradicts)
+- [X] T076 [Nguyễn Bảo Duy] CRITICAL — Ghi metric theo miền, thông số hiệu lực, split và tên biến thể ablation lên W&B từ `scripts/eval_retrieval.py`, kèm run ID trong bảng kết quả để truy lại config và commit đã log. Kiểm thử bằng logger giả cho từng trục per Constitution III, T025, plan — W&B tracking (partial)
+- [X] T077 [Nguyễn Bảo Duy] Tách số ứng viên chấm lại khỏi k trả kết quả và cutoff metric giữa `scripts/eval_retrieval.py` và `src/retrieval/reranker.py`. Giữ nguồn ứng viên và cấu hình truy hồi gốc cố định trong ablation pool, báo cáo số ứng viên thực tế và quy tắc tính metric khi pool nhỏ hơn cutoff. Kiểm thử scorer nhận 10/20/50 đoạn trên corpus đủ lớn per T025, FR-005, US1/AC3 (partial)
+- [X] T078 [Nguyễn Bảo Duy] Sửa ablation chunk_size trong `scripts/eval_retrieval.py` dùng tài liệu gốc hoặc bản corpus tái tạo từ corpus builder cho từng kích thước, giữ overlap và các cấu hình khác cố định. Tạo qrels theo bằng chứng thật ở mỗi kích thước, bảo toàn bộ câu hỏi và đối chiếu được baseline. Kiểm thử kích thước lớn có thể ghép nội dung qua ranh giới chunk cũ, đồng thời một đoạn con không chứa đáp án không được chấm đúng per T025, FR-005, US1/AC3 (partial)
+- [X] T079 [Nguyễn Bảo Duy] Bảo toàn định danh câu hỏi xuyên miền trong `scripts/eval_retrieval.py` bằng khóa gồm domain và qid, kiểm tra qid trùng trong cùng miền và positive_ids trỏ đúng corpus. Thêm ca hai miền có cùng qid và kiểm tra cả số câu lẫn metric theo miền per T025, FR-005, US1/AC3 (partial)
+- [ ] T080 [Nguyễn Bảo Duy] Chạy `scripts/eval_retrieval.py` trên dữ liệu thật sau khi có checkpoint DPR hợp lệ và hoàn tất T075–T079. Xuất bảng theo miền với đủ bốn cấp độ và năm metric, bảng ablation trên val, cấu hình thực dùng và W&B run ID. Ghi cả kết quả thấp hơn BM25 nếu xuất hiện per T025, SC-002, SC-007 (partial)

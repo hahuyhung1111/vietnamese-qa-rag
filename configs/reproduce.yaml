@@ -38,11 +38,12 @@ steps:
     title: "Extractive QA trên UIT-ViQuAD 2.0 (Test): XLM-R và PhoBERT, ablation"
     task: "T038 (Hà Huy Hưng)"
     script: "scripts/eval_qa.py"    # ghi {results_dir}/summary.json theo contracts/config-and-cli.md
-    args: ["--output-dir", "{results_dir}"]
+    # Hai checkpoint (ablation tách từ), cửa sổ 192:48 lúc suy luận, đường cong EM/F1 theo τ_null
+    args: ["--config", "configs/qa_xlmr.yaml", "configs/qa_phobert.yaml", "--windows", "192:48",
+           "--sweep-threshold", "--output-dir", "{results_dir}"]
     results_dir: "outputs/eval_qa"
     mock_args: ["--mock", "--output-dir", "{results_dir}"]
     mock_results_dir: "{mock_output_dir}/runs/eval_qa"
-    mock_builtin: "extractive_qa"   # chưa có script: chấm MockExtractiveReader trên đoạn đúng của dữ liệu giả lập
 
   rag:
     title: "Extractive RAG vs Zero-shot RAG vs QLoRA RAG (k chính) và kiểm định ảo giác"

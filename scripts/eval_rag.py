@@ -378,14 +378,19 @@ def _fmt(metric: str, value: float | None) -> str:
 
 # ---------------------------------------------------------------- thành phần thật
 def make_reader_factory(config: Mapping[str, Any]) -> Callable[[str], Any]:
+    """`system -> reader`: Qwen zero-shot/QLoRA (`RAGGenerator`) hoặc `ExtractiveReader` từ `extractive.checkpoint_dir`.
+
+    Reader trích xuất dùng `prompt.refusal_text` làm câu từ chối để được chấm từ chối giống hai hệ thống sinh.
+    """
     def factory(system: str) -> Any:
         if system in ("zero_shot", "qlora"):
             from src.generation.generator import RAGGenerator
 
             return RAGGenerator(config, use_lora_adapter=system == "qlora")
-        from src.qa.reader import ExtractiveReader  # US2 (T036)
+        from src.qa.reader import ExtractiveReader  # US2 (T036, T038)
 
-        return ExtractiveReader()
+        return ExtractiveReader.from_pretrained(_resolve(config["extractive"]["checkpoint_dir"]),
+                                                refusal_text=config["prompt"]["refusal_text"])
 
     return factory
 

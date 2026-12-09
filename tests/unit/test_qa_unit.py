@@ -15,6 +15,7 @@ Phần dữ liệu (căn span, cửa sổ trượt, chia ViQuAD) do Nguyễn B�
 
 from __future__ import annotations
 
+import json
 import math
 import unicodedata
 from pathlib import Path
@@ -583,3 +584,161 @@ def test_training_rejects_val_sample_without_features(tr, tmp_path):
             _toy_config(tmp_path), train_features=train[0], val_features=val[0][:2], val_contexts=val[1],
             val_samples=val[2], model=_tiny_model(), tokenizer=_FakeTokenizer(),
         )
+
+
+# =============================================================== reader từ checkpoint (T038)
+# `make_span_predictor(featurize, predict_logits, n_best_size=, max_answer_len=)` ghép cửa sổ trượt, mô hình và
+# hậu xử lý thành `span_predictor(question, texts)` cho `ExtractiveReader`:
+#   featurize(question, context, example_id) -> list feature (lược đồ T032, ít nhất example_id và offset_mapping)
+#   predict_logits(features) -> (start_logits, end_logits), mảng [F, L]
+# Mỗi đoạn nhận example_id riêng theo vị trí, nên hai đoạn trùng nội dung vẫn cho hai kết quả.
+CONTEXT2 = "Sông Hồng dài."
+OFFSETS2: list[tuple[int, int] | None] = [None, None, None, (0, 4), (5, 9), (10, 14)] + [None] * 6
+
+
+def _window_logits(context: str) -> tuple[np.ndarray, np.ndarray]:
+    if context == CONTEXT:   # span "Hà Nội" (token 3..4) chắc chắn: s_best = 5 + 5, s_null = 0.5 + 0.5
+        return _logits(12, {0: 0.5, 3: 5.0}), _logits(12, {0: 0.5, 3: 1.0, 4: 5.0})
+    return _logits(12, {0: 4.0, 3: 1.0}), _logits(12, {0: 4.0, 3: 1.0})   # null mạnh: s_null = 8, s_best = 2
+
+
+class _FakeWindowing:
+    """Cửa sổ trượt và mô hình giả: mỗi đoạn một cửa sổ 12 token, logit theo nội dung đoạn."""
+
+    def __init__(self, empty_for: frozenset[str] = frozenset()):
+        self.empty_for = empty_for
+        self.featurize_calls: list[tuple[str, str, str]] = []
+        self.logit_calls: list[list[str]] = []
+
+    def featurize(self, question: str, context: str, example_id: str) -> list[dict[str, Any]]:
+        self.featurize_calls.append((question, context, example_id))
+        if context in self.empty_for:
+            return []
+        feature = _feature(example_id, OFFSETS if context == CONTEXT else OFFSETS2)
+        feature["context"] = context
+        return [feature]
+
+    def predict_logits(self, features):
+        self.logit_calls.append([str(f["example_id"]) for f in features])
+        pairs = [_window_logits(f["context"]) for f in features]
+        return np.stack([s for s, _ in pairs]), np.stack([e for _, e in pairs])
+
+
+@pytest.fixture(scope="module")
+def rd():
+    from src.qa import reader
+
+    return reader
+
+
+def _predictor(rd, windowing: _FakeWindowing, **kwargs):
+    kwargs = {"n_best_size": 20, "max_answer_len": 40, **kwargs}
+    return rd.make_span_predictor(windowing.featurize, windowing.predict_logits, **kwargs)
+
+
+def test_span_predictor_returns_best_span_and_delta_per_text_in_order(rd):
+    windowing = _FakeWindowing()
+    out = _predictor(rd, windowing)("Thủ đô?", [CONTEXT, CONTEXT2])
+    assert [r["text"] for r in out] == ["Hà Nội", "Sông"]
+    assert out[0]["delta"] == pytest.approx(1.0 - 10.0)
+    assert out[1]["delta"] == pytest.approx(8.0 - 2.0)
+    # Một lần gọi mô hình cho mọi cửa sổ của mọi đoạn.
+    assert len(windowing.logit_calls) == 1 and len(windowing.logit_calls[0]) == 2
+
+
+def test_span_predictor_keeps_duplicate_texts_apart(rd):
+    windowing = _FakeWindowing()
+    out = _predictor(rd, windowing)("Thủ đô?", [CONTEXT2, CONTEXT, CONTEXT])
+    assert [r["text"] for r in out] == ["Sông", "Hà Nội", "Hà Nội"]
+    ids = [example_id for _, _, example_id in windowing.featurize_calls]
+    assert len(set(ids)) == 3
+
+
+def test_span_predictor_respects_max_answer_len(rd):
+    out = _predictor(rd, _FakeWindowing(), max_answer_len=1)("Thủ đô?", [CONTEXT])
+    assert out[0]["text"] == "Hà"
+
+
+def test_span_predictor_text_without_windows_is_refused(rd):
+    windowing = _FakeWindowing(empty_for=frozenset({CONTEXT2}))
+    out = _predictor(rd, windowing)("Thủ đô?", [CONTEXT2, CONTEXT])
+    assert out[0] == {"text": "", "delta": math.inf}
+    assert out[1]["text"] == "Hà Nội"
+
+
+def test_span_predictor_skips_model_when_nothing_to_read(rd):
+    windowing = _FakeWindowing(empty_for=frozenset({CONTEXT}))
+    predict = _predictor(rd, windowing)
+    assert predict("Thủ đô?", []) == []
+    assert predict("Thủ đô?", [CONTEXT]) == [{"text": "", "delta": math.inf}]
+    assert windowing.logit_calls == []
+
+
+def _write_meta(path: Path, **overrides) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    meta = {**_meta(-1.5), **overrides}
+    (path / "qa_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return path
+
+
+class _BuildRecorder:
+    def __init__(self, spans: list[tuple[str, float]] | None = None):
+        self.spans = spans or [("Hà Nội", -3.0)]
+        self.calls: list[tuple[Path, dict[str, Any], dict[str, Any]]] = []
+
+    def __call__(self, checkpoint_dir, meta, **kwargs):
+        self.calls.append((Path(checkpoint_dir), dict(meta), kwargs))
+
+        def predict(question, texts):
+            return [{"text": t, "delta": d} for (t, d), _ in zip(self.spans, texts)]
+
+        return predict
+
+
+def test_from_pretrained_reads_tau_and_window_from_meta(rd, tmp_path, monkeypatch):
+    ckpt = _write_meta(tmp_path / "qa")
+    build = _BuildRecorder()
+    monkeypatch.setattr(rd, "build_span_predictor", build)
+    reader = rd.ExtractiveReader.from_pretrained(ckpt, refusal_text="Không biết.")
+    assert reader.null_threshold == -1.5
+    assert reader.refusal_text == "Không biết."
+    (path, meta, _), = build.calls
+    assert path == ckpt and meta["max_len"] == 384 and meta["stride"] == 128
+    contexts = [{"id": "c1", "text": CONTEXT}]
+    assert reader.answer("Thủ đô?", contexts) == {"answer": "Hà Nội", "cited_ids": ["c1"]}
+
+
+def test_from_pretrained_overrides_tau_and_window(rd, tmp_path, monkeypatch):
+    ckpt = _write_meta(tmp_path / "qa")
+    build = _BuildRecorder(spans=[("Hà Nội", -3.0)])
+    monkeypatch.setattr(rd, "build_span_predictor", build)
+    reader = rd.ExtractiveReader.from_pretrained(ckpt, null_threshold=-5.0, max_len=192, stride=48, batch_size=8)
+    assert reader.null_threshold == -5.0
+    (_, meta, kwargs), = build.calls
+    assert (meta["max_len"], meta["stride"]) == (192, 48)
+    assert meta["n_best_size"] == 20 and meta["word_segment"] is False      # các khóa khác giữ nguyên
+    assert kwargs.get("batch_size") == 8
+    # Δ = −3 > τ = −5: từ chối.
+    assert reader.answer("Thủ đô?", [{"id": "c1", "text": CONTEXT}])["cited_ids"] == []
+
+
+def test_from_pretrained_rejects_bad_window_before_loading(rd, tmp_path, monkeypatch):
+    ckpt = _write_meta(tmp_path / "qa")
+    build = _BuildRecorder()
+    monkeypatch.setattr(rd, "build_span_predictor", build)
+    with pytest.raises(ValueError):
+        rd.ExtractiveReader.from_pretrained(ckpt, max_len=128, stride=128)
+    assert build.calls == []
+
+
+def test_from_pretrained_missing_or_incomplete_meta(rd, tmp_path, monkeypatch):
+    build = _BuildRecorder()
+    monkeypatch.setattr(rd, "build_span_predictor", build)
+    with pytest.raises(FileNotFoundError, match="qa_meta.json"):
+        rd.ExtractiveReader.from_pretrained(tmp_path / "khong_co")
+    ckpt = tmp_path / "thieu"
+    ckpt.mkdir()
+    (ckpt / "qa_meta.json").write_text(json.dumps({"model_name": "m"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="null_threshold"):
+        rd.ExtractiveReader.from_pretrained(ckpt)
+    assert build.calls == []

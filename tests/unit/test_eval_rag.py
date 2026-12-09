@@ -375,3 +375,45 @@ def test_eval_rag_uses_shared_retriever_builder():
     assert er.build_retriever is retrievers.build_retriever
     assert er.RETRIEVER_MODES == retrievers.RETRIEVER_MODES
     assert load_config(CONFIG)["eval"]["retriever_mode"] in er.RETRIEVER_MODES
+
+
+# ---------------------------------------------------------------- Extractive RAG từ checkpoint (T038)
+def test_config_has_extractive_checkpoint():
+    cfg = load_config(CONFIG)
+    assert isinstance(cfg["extractive"]["checkpoint_dir"], str) and cfg["extractive"]["checkpoint_dir"]
+
+
+def test_reader_factory_loads_extractive_checkpoint(monkeypatch, tmp_path):
+    from src.qa.reader import ExtractiveReader
+
+    calls = []
+
+    def fake_from_pretrained(cls, checkpoint_dir, **kwargs):
+        calls.append((Path(checkpoint_dir), kwargs))
+        return "reader"
+
+    monkeypatch.setattr(ExtractiveReader, "from_pretrained", classmethod(fake_from_pretrained))
+    ckpt = tmp_path / "qa-phobert"
+    cfg = load_config(CONFIG, [f"extractive.checkpoint_dir={ckpt}"])
+    assert er.make_reader_factory(cfg)("extractive") == "reader"
+    (path, kwargs), = calls
+    assert path == ckpt
+    # Câu từ chối của reader trùng prompt.refusal_text để detect_semantic_abstention nhận ra như với LLM.
+    assert kwargs["refusal_text"] == cfg["prompt"]["refusal_text"]
+
+
+def test_reader_factory_resolves_relative_checkpoint_from_repo_root(monkeypatch):
+    from src.qa.reader import ExtractiveReader
+
+    calls = []
+    monkeypatch.setattr(ExtractiveReader, "from_pretrained",
+                        classmethod(lambda cls, checkpoint_dir, **kw: calls.append(Path(checkpoint_dir))))
+    cfg = load_config(CONFIG, ["extractive.checkpoint_dir=checkpoints/qa-phobert"])
+    er.make_reader_factory(cfg)("extractive")
+    assert calls == [ROOT / "checkpoints" / "qa-phobert"]
+
+
+def test_reader_factory_missing_extractive_checkpoint_fails_clearly(tmp_path):
+    cfg = load_config(CONFIG, [f"extractive.checkpoint_dir={tmp_path / 'khong_co'}"])
+    with pytest.raises(FileNotFoundError, match="qa_meta.json"):
+        er.make_reader_factory(cfg)("extractive")

@@ -318,3 +318,36 @@ def test_mock_corpus_is_listed(tmp_path):
                                              reader_factory=_reader_factory())
     assert backend.mock_components == ["kho tài liệu"]
     assert backend.ask(QUESTION, "all", "bm25", "generative", 3)["mock_components"] == ["kho tài liệu"]
+
+
+# ---------------------------------------------------------------- reader trích xuất thật (T038)
+def _fake_from_pretrained(monkeypatch):
+    from pathlib import Path
+
+    from src.qa.reader import ExtractiveReader
+
+    calls = []
+
+    def fake(cls, checkpoint_dir, **kwargs):
+        calls.append((Path(checkpoint_dir), kwargs))
+        return "reader"
+
+    monkeypatch.setattr(ExtractiveReader, "from_pretrained", classmethod(fake))
+    return calls
+
+
+def test_real_extractive_reader_loads_checkpoint_from_demo_config(monkeypatch, tmp_path):
+    calls = _fake_from_pretrained(monkeypatch)
+    cfg = load_config(CONFIG, [f"extractive_checkpoint_dir={tmp_path / 'qa'}"])
+    assert app.make_reader_factory(cfg)("extractive") == "reader"
+    refusal = load_config(cfg["generation_config"])["prompt"]["refusal_text"]
+    assert calls == [(tmp_path / "qa", {"refusal_text": refusal})]
+
+
+def test_real_extractive_reader_defaults_to_generation_config_checkpoint(monkeypatch):
+    calls = _fake_from_pretrained(monkeypatch)
+    cfg = load_config(CONFIG)
+    assert cfg["extractive_checkpoint_dir"] is None
+    app.make_reader_factory(cfg)("extractive")
+    gen = load_config(cfg["generation_config"])
+    assert calls[0][0] == app.ROOT / gen["extractive"]["checkpoint_dir"]

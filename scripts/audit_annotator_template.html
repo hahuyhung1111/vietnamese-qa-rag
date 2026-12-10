@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chấm tay: __TITLE__</title>
+<!-- Tạo bởi scripts/summarize_audit.py (prepare hoặc html). Không sửa tay: chạy lại lệnh html để dựng lại. -->
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #1d2433; --muted: #5b6475; --line: #dde1e8;
+    --accent: #1f6feb; --accent-soft: #e8f0fe; --ok: #1a7f37; --warn: #9a6700; --mark: #fff3a3;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line);
+           padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .progress { flex: 1 1 220px; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
+  .bar { flex: 1; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; min-width: 120px; }
+  .bar > div { height: 100%; background: var(--ok); width: 0; transition: width .2s; }
+  button, select { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+                   border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .saved-state { font-size: 13px; color: var(--muted); }
+  .saved-state.dirty { color: var(--warn); font-weight: 600; }
+  main { display: grid; grid-template-columns: minmax(340px, 5fr) 7fr; gap: 20px; padding: 20px; max-width: 1500px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } .left { position: static !important; max-height: none !important; } }
+  .left { position: sticky; top: 72px; align-self: start; display: flex; flex-direction: column; gap: 14px;
+          max-height: calc(100vh - 90px); overflow-y: auto; padding-right: 4px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .meta { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent);
+           font-size: 12px; font-weight: 600; }
+  .badge.done { background: #dafbe1; color: var(--ok); }
+  .label-title { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 4px; }
+  .question { font-size: 17px; font-weight: 600; margin: 0; }
+  .answer { white-space: pre-wrap; margin: 0; font-size: 16px; }
+  .cite { display: inline-block; background: var(--accent-soft); color: var(--accent); border-radius: 4px; padding: 0 4px;
+          font-weight: 600; cursor: pointer; }
+  .labels { display: flex; flex-direction: column; gap: 6px; }
+  .labels button { text-align: left; display: grid; grid-template-columns: 26px 1fr; gap: 2px 8px; padding: 8px 10px; }
+  .labels button .key { grid-row: span 2; font-weight: 700; color: var(--muted); align-self: center; text-align: center;
+                        border: 1px solid var(--line); border-radius: 4px; }
+  .labels button .name { font-weight: 600; }
+  .labels button .desc { font-size: 12.5px; color: var(--muted); }
+  .labels button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .labels button.active .desc, .labels button.active .key { color: #e6eeff; border-color: #e6eeff; }
+  textarea { width: 100%; min-height: 64px; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 6px;
+             padding: 6px 8px; resize: vertical; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .chips button { font-size: 12.5px; padding: 2px 8px; }
+  .row-nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .contexts { display: flex; flex-direction: column; gap: 12px; }
+  .ctx { border-left: 4px solid var(--line); }
+  .ctx.cited { border-left-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+  .ctx h3 { margin: 0 0 6px; font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+  .ctx h3 .num { color: var(--accent); }
+  .ctx .text { white-space: pre-wrap; margin: 0; }
+  .ctx.flash { animation: flash 1.2s; }
+  @keyframes flash { from { background: var(--accent-soft); } to { background: var(--card); } }
+  mark { background: var(--mark); padding: 0 1px; border-radius: 2px; }
+  details { font-size: 14px; }
+  details ul { margin: 6px 0 0; padding-left: 18px; }
+  .hint { font-size: 12.5px; color: var(--muted); }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff;
+           padding: 8px 16px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  label.inline { font-size: 13px; color: var(--muted); display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Chấm tay: <span id="file-name"></span></h1>
+  <div class="progress"><span id="progress-text"></span><div class="bar"><div id="progress-bar"></div></div></div>
+  <select id="jump" title="Nhảy tới mẫu"></select>
+  <button id="prev" title="Phím ←">← Trước</button>
+  <button id="next" title="Phím →">Sau →</button>
+  <button id="next-todo" title="Phím N">Mẫu chưa chấm (N)</button>
+  <button id="save" class="primary" title="Ctrl+S">Lưu CSV</button>
+  <span id="saved-state" class="saved-state"></span>
+</header>
+
+<main>
+  <section class="left">
+    <div class="card">
+      <div class="meta"><span id="row-id"></span><span id="row-domain" class="badge"></span><span id="row-status" class="badge"></span></div>
+      <p class="label-title" style="margin-top:10px">Câu hỏi</p>
+      <p id="question" class="question"></p>
+    </div>
+    <div class="card">
+      <p class="label-title">Câu trả lời của mô hình</p>
+      <p id="answer" class="answer"></p>
+    </div>
+    <div class="card">
+      <p class="label-title">Nhãn (phím 1–5)</p>
+      <div id="labels" class="labels"></div>
+      <p class="label-title" style="margin-top:12px">Ghi chú</p>
+      <textarea id="notes" placeholder="Lý do khi phân vân, lạc đề, trích sai đoạn..."></textarea>
+      <div class="chips" id="chips"></div>
+      <div class="row-nav" style="margin-top:10px">
+        <label class="inline"><input type="checkbox" id="auto-next"> Tự sang mẫu sau khi chọn nhãn</label>
+        <label class="inline"><input type="checkbox" id="highlight" checked> Tô vàng cụm câu trả lời trong đoạn văn</label>
+      </div>
+    </div>
+    <details class="card">
+      <summary><b>Quy tắc chấm</b> (chỉ đối chiếu với các đoạn văn bên phải)</summary>
+      <ul>
+        <li>Thông tin đúng ngoài đời nhưng không có trong đoạn văn vẫn là <b>ảo giác ngoại lai</b>.</li>
+        <li>Vừa có phần đúng vừa có phần sai: chọn nhãn nặng nhất, nội tại &gt; ngoại lai &gt; bám tài liệu.</li>
+        <li>Nội dung có trong đoạn văn nhưng không trả lời đúng câu hỏi: <b>bám tài liệu</b>, ghi "lạc đề".</li>
+        <li>Số [n] trỏ sai đoạn nhưng nội dung đúng với đoạn khác: chấm theo nội dung, ghi "trích sai đoạn".</li>
+        <li>Từ chối: xem kỹ các đoạn văn có đáp án không, rồi chọn từ chối đúng hoặc từ chối nhầm.</li>
+      </ul>
+      <p class="hint">Phím tắt: 1–5 chọn nhãn · ← → chuyển mẫu · N mẫu chưa chấm tiếp theo · Ctrl+S lưu CSV · Esc thoát ô ghi chú.
+        Tiến độ tự lưu trong trình duyệt, nhưng chỉ tệp CSV mới được dùng để tổng hợp: nhớ bấm Lưu CSV.</p>
+    </details>
+  </section>
+  <section>
+    <p class="label-title">Các đoạn văn mô hình được đọc (<span id="ctx-count"></span>; viền xanh: đoạn được trích)</p>
+    <div id="contexts" class="contexts"></div>
+  </section>
+</main>
+<div id="toast" class="toast"></div>
+
+<script type="application/json" id="audit-data">__AUDIT_DATA__</script>
+<script id="audit-lib">
+// Hàm thuần (không dùng DOM), được test bằng Node trong tests/unit/test_summarize_audit.py.
+function csvField(value) {
+  const s = value == null ? "" : String(value);
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+
+function buildCsv(data, state) {
+  const lines = [data.columns.map(csvField).join(",")];
+  for (const r of data.rows) {
+    const s = state[r.audit_id] || {};
+    const rec = {
+      audit_id: r.audit_id, domain: r.domain, question: r.question, contexts: r.contexts_raw,
+      predicted_answer: r.predicted_answer, human_grounding_label: s.label || "", human_notes: s.notes || "",
+    };
+    lines.push(data.columns.map((c) => csvField(rec[c])).join(","));
+  }
+  return "\ufeff" + lines.join("\r\n") + "\r\n";
+}
+
+// Mỗi dòng lấy bản mới hơn giữa nhãn trong CSV (thời điểm dựng trang) và bản tự lưu trong trình duyệt.
+function mergeState(data, saved) {
+  const state = {};
+  for (const r of data.rows) {
+    const fromCsv = { label: r.label || "", notes: r.notes || "", t: data.generated_at };
+    const local = saved && saved[r.audit_id];
+    state[r.audit_id] = local && local.t > fromCsv.t ? local : fromCsv;
+  }
+  return state;
+}
+
+// Cụm câu trả lời dùng để tô vàng: bỏ [n], khoảng trắng và dấu câu cuối; chỉ dùng khi đủ ngắn.
+function answerNeedle(answer) {
+  const s = String(answer || "").replace(/\[\d+\]/g, " ").replace(/\s+/g, " ").trim().replace(/[.。!?;,:\s]+$/, "");
+  return s.length >= 2 && s.length <= 160 ? s : "";
+}
+
+function findAll(haystack, needle) {
+  const out = [];
+  if (!needle) return out;
+  const h = haystack.toLocaleLowerCase("vi"), n = needle.toLocaleLowerCase("vi");
+  let i = h.indexOf(n);
+  while (i >= 0) { out.push([i, i + n.length]); i = h.indexOf(n, i + n.length); }
+  return out;
+}
+</script>
+<script>
+(function () {
+  const DATA = JSON.parse(document.getElementById("audit-data").textContent);
+  const KEY = "audit-annot:" + DATA.file + ":" + DATA.fingerprint;
+  const $ = (id) => document.getElementById(id);
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { saved = null; }
+  const state = mergeState(DATA, saved && saved.rows);
+  let idx = Math.min((saved && saved.idx) || 0, DATA.rows.length - 1);
+  let dirty = !!(saved && saved.dirty);
+  let fileHandle = null;
+
+  $("file-name").textContent = DATA.file;
+
+  function persist() {
+    try { localStorage.setItem(KEY, JSON.stringify({ rows: state, idx: idx, dirty: dirty })); } catch (e) {}
+  }
+  function toast(msg) {
+    const t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast._h); toast._h = setTimeout(() => t.classList.remove("show"), 2200);
+  }
+  const labelName = (id) => (DATA.labels.find((l) => l.id === id) || {}).name || "";
+  const isDone = (r) => !!state[r.audit_id].label;
+
+  function renderProgress() {
+    const done = DATA.rows.filter(isDone).length;
+    $("progress-text").textContent = done + "/" + DATA.rows.length + " đã chấm";
+    $("progress-bar").style.width = (100 * done / DATA.rows.length) + "%";
+    $("saved-state").textContent = dirty ? "Chưa lưu CSV" : "Đã lưu CSV";
+    $("saved-state").classList.toggle("dirty", dirty);
+    const sel = $("jump");
+    sel.innerHTML = "";
+    DATA.rows.forEach((r, i) => {
+      const o = document.createElement("option");
+      o.value = i;
+      o.textContent = (isDone(r) ? "✓ " : "· ") + r.audit_id + (isDone(r) ? " (" + labelName(state[r.audit_id].label) + ")" : "");
+      sel.appendChild(o);
+    });
+    sel.value = idx;
+  }
+
+  // Văn bản có tô vàng các vị trí trong `ranges`, dựng bằng nút DOM (không dùng innerHTML).
+  function fillText(el, text, ranges) {
+    el.textContent = "";
+    let pos = 0;
+    for (const [a, b] of ranges) {
+      if (a > pos) el.appendChild(document.createTextNode(text.slice(pos, a)));
+      const m = document.createElement("mark"); m.textContent = text.slice(a, b); el.appendChild(m);
+      pos = b;
+    }
+    el.appendChild(document.createTextNode(text.slice(pos)));
+  }
+
+  function scrollToCtx(n) {
+    const el = $("ctx-" + n);
+    if (!el) { toast("Không có đoạn [" + n + "] trong ngữ cảnh"); return; }
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  }
+
+  function render() {
+    const r = DATA.rows[idx];
+    const s = state[r.audit_id];
+    $("row-id").textContent = r.audit_id + " · mẫu " + (idx + 1) + "/" + DATA.rows.length;
+    $("row-domain").textContent = r.domain === "law" ? "Pháp luật" : r.domain === "wiki" ? "Wikipedia" : r.domain;
+    $("row-status").textContent = s.label ? "Đã chấm" : "Chưa chấm";
+    $("row-status").classList.toggle("done", !!s.label);
+    $("question").textContent = r.question;
+
+    // Câu trả lời: [n] thành nút bấm để nhảy tới đoạn n.
+    const ans = $("answer"); ans.textContent = "";
+    const cited = new Set();
+    const re = /\[(\d+)\]/g; let last = 0, m;
+    while ((m = re.exec(r.predicted_answer)) !== null) {
+      ans.appendChild(document.createTextNode(r.predicted_answer.slice(last, m.index)));
+      const n = Number(m[1]); cited.add(n);
+      const c = document.createElement("span"); c.className = "cite"; c.textContent = m[0];
+      c.title = "Xem đoạn " + n; c.onclick = () => scrollToCtx(n);
+      ans.appendChild(c); last = re.lastIndex;
+    }
+    ans.appendChild(document.createTextNode(r.predicted_answer.slice(last)));
+
+    // Nút nhãn
+    const box = $("labels"); box.textContent = "";
+    DATA.labels.forEach((l, i) => {
+      const b = document.createElement("button");
+      b.className = s.label === l.id ? "active" : "";
+      const k = document.createElement("span"); k.className = "key"; k.textContent = String(i + 1);
+      const n = document.createElement("span"); n.className = "name"; n.textContent = l.name + "  (" + l.id + ")";
+      const d = document.createElement("span"); d.className = "desc"; d.textContent = l.desc;
+      b.append(k, n, d);
+      b.onclick = () => setLabel(l.id);
+      box.appendChild(b);
+    });
+    $("notes").value = s.notes || "";
+
+    // Đoạn văn
+    const needle = $("highlight").checked ? answerNeedle(r.predicted_answer) : "";
+    const list = $("contexts"); list.textContent = "";
+    $("ctx-count").textContent = r.contexts.length + " đoạn";
+    r.contexts.forEach((c) => {
+      const card = document.createElement("article");
+      card.className = "card ctx" + (cited.has(c.n) ? " cited" : ""); card.id = "ctx-" + c.n;
+      const h = document.createElement("h3");
+      const num = document.createElement("span"); num.className = "num"; num.textContent = "[" + c.n + "]";
+      const t = document.createElement("span"); t.textContent = c.title || "(không có tiêu đề)";
+      h.append(num, t);
+      if (cited.has(c.n)) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = "được trích"; h.appendChild(bd); }
+      const p = document.createElement("p"); p.className = "text";
+      fillText(p, c.text, findAll(c.text, needle));
+      card.append(h, p);
+      list.appendChild(card);
+    });
+    if (!r.contexts.length) list.textContent = "(Không có đoạn văn nào)";
+    renderProgress();
+    persist();
+  }
+
+  function touch() { state[DATA.rows[idx].audit_id].t = Date.now(); dirty = true; }
+  function setLabel(id) {
+    const s = state[DATA.rows[idx].audit_id];
+    s.label = s.label === id ? "" : id;      // bấm lại nhãn đang chọn để bỏ chọn
+    touch();
+    if (s.label && $("auto-next").checked && idx < DATA.rows.length - 1) { idx++; window.scrollTo(0, 0); }
+    render();
+  }
+  function go(i) {
+    if (i < 0 || i >= DATA.rows.length) return;
+    idx = i; window.scrollTo(0, 0); render();
+  }
+  function nextTodo() {
+    for (let k = 1; k <= DATA.rows.length; k++) {
+      const i = (idx + k) % DATA.rows.length;
+      if (!isDone(DATA.rows[i])) { go(i); return; }
+    }
+    toast("Đã chấm hết. Nhớ bấm Lưu CSV.");
+  }
+
+  async function save() {
+    const text = buildCsv(DATA, state);
+    if (window.showSaveFilePicker) {
+      try {
+        if (!fileHandle) {
+          fileHandle = await window.showSaveFilePicker({
+            suggestedName: DATA.file, types: [{ description: "CSV", accept: { "text/csv": [".csv"] } }] });
+        }
+        const w = await fileHandle.createWritable();
+        await w.write(new Blob([text], { type: "text/csv;charset=utf-8" }));
+        await w.close();
+        dirty = false; persist(); renderProgress();
+        toast("Đã lưu " + fileHandle.name);
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+        fileHandle = null;
+      }
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    a.download = DATA.file; document.body.appendChild(a); a.click(); a.remove();
+    dirty = false; persist(); renderProgress();
+    toast("Đã tải " + DATA.file + ": chép đè vào thư mục data/annotations/");
+  }
+
+  ["lạc đề", "trích sai đoạn", "phân vân"].forEach((txt) => {
+    const b = document.createElement("button"); b.textContent = "+ " + txt;
+    b.onclick = () => {
+      const s = state[DATA.rows[idx].audit_id];
+      s.notes = s.notes ? (s.notes.includes(txt) ? s.notes : s.notes + "; " + txt) : txt;
+      touch(); render();
+    };
+    $("chips").appendChild(b);
+  });
+  $("notes").addEventListener("input", (e) => { state[DATA.rows[idx].audit_id].notes = e.target.value; touch(); persist(); renderProgress(); });
+  $("prev").onclick = () => go(idx - 1);
+  $("next").onclick = () => go(idx + 1);
+  $("next-todo").onclick = nextTodo;
+  $("save").onclick = save;
+  $("jump").onchange = (e) => go(Number(e.target.value));
+  $("highlight").onchange = render;
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
+    const typing = e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT" || e.target.tagName === "INPUT";
+    if (typing) { if (e.key === "Escape") e.target.blur(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^[1-9]$/.test(e.key) && Number(e.key) <= DATA.labels.length) { setLabel(DATA.labels[Number(e.key) - 1].id); }
+    else if (e.key === "ArrowLeft") go(idx - 1);
+    else if (e.key === "ArrowRight") go(idx + 1);
+    else if (e.key.toLowerCase() === "n") nextTodo();
+  });
+  window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+  render();
+})();
+</script>
+</body>
+</html>

@@ -236,3 +236,93 @@ def test_cli_mock_summary(tmp_path):
     assert summary["agreement"]["n_pairs"] == 30
     assert set(summary["labels"]) == {"zero_shot", "qlora"}
     assert set(summary["labels_by_stratum"]["qlora"]) == {"wiki_has_answer", "wiki_no_answer", "law"}
+
+
+# ---------------------------------------------------------------- trang HTML chấm tay
+import re as _re
+import shutil as _shutil
+import subprocess as _subprocess
+
+
+def _embedded(html_path):
+    html = Path(html_path).read_text(encoding="utf-8")
+    m = _re.search(r'<script type="application/json" id="audit-data">(.*?)</script>', html, _re.S)
+    assert m, "thiếu khối dữ liệu"
+    return html, json.loads(m.group(1))
+
+
+def test_split_contexts_round_trips_prepare_format():
+    contexts = [{"title": "Bài A", "text": "Dòng 1.\nDòng 2 [3] vẫn thuộc đoạn 1."}, {"title": "Luật: Điều 5", "text": "Nội dung."}]
+    raw = sa._contexts_text(contexts)
+    parts = sa.split_contexts(raw)
+    assert parts == [{"n": 1, "title": "Bài A", "text": "Dòng 1.\nDòng 2 [3] vẫn thuộc đoạn 1."},
+                     {"n": 2, "title": "Luật", "text": "Điều 5: Nội dung."}]
+    assert sa.split_contexts("") == []
+
+
+def test_html_embeds_blind_rows_and_existing_labels(tmp_path):
+    samples = _samples()
+    samples[0]["contexts"][1]["text"] = "Có thẻ </script><b>x</b> trong đoạn."
+    paths = sa.prepare_annotation_files(samples, tmp_path)
+    _fill(paths["annotator1"], {**{a: "" for a in LABELS_1}, "audit_002": "grounded"})
+
+    out = sa.write_annotation_html(paths["annotator1"])
+    assert out == paths["annotator1"].with_suffix(".html")
+    html, data = _embedded(out)
+    assert data["file"] == sa.ANNOTATOR_FILES[0]
+    assert data["columns"] == list(sa.ANNOTATION_COLUMNS)
+    assert [lab["id"] for lab in data["labels"]] == list(sa.HUMAN_LABELS)
+    rows = data["rows"]
+    assert [r["audit_id"] for r in rows] == [s["audit_id"] for s in samples]
+    assert rows[1]["label"] == "grounded" and rows[0]["label"] == ""
+    assert [c["n"] for c in rows[0]["contexts"]] == [1, 2]
+    assert rows[0]["contexts"][1]["text"].startswith("Có thẻ </script>")
+    assert rows[0]["contexts_raw"] == _read_csv(paths["annotator1"])[0]["contexts"]
+    # chỉ một thẻ đóng </script> cho mỗi khối script: dữ liệu không phá được trang
+    assert html.count("</script>") == html.count("<script")
+    for hidden in ("zero_shot", "qlora", "q1_c1", "is_impossible", "auto_faithfulness"):
+        assert hidden not in html
+
+
+def test_prepare_and_cli_html_write_pages(tmp_path):
+    paths = sa.prepare_annotation_files(_samples(), tmp_path)
+    assert paths["annotator1"].with_suffix(".html").is_file()
+    assert paths["annotator2"].with_suffix(".html").is_file()
+
+    paths["annotator1"].with_suffix(".html").unlink()
+    _fill(paths["annotator1"], LABELS_1)
+    assert sa.main(["html", "--annotation-dir", str(tmp_path)]) == 0
+    _, data = _embedded(paths["annotator1"].with_suffix(".html"))
+    assert {r["audit_id"]: r["label"] for r in data["rows"]} == LABELS_1
+
+
+@pytest.mark.skipif(_shutil.which("node") is None, reason="cần Node.js để chạy phần JavaScript của trang")
+def test_html_csv_export_round_trips_through_read_annotations(tmp_path):
+    samples = _samples()
+    samples[0]["predicted_answer"] = 'Có "ngoặc kép", dấu phẩy;\nvà xuống dòng [1].'
+    paths = sa.prepare_annotation_files(samples, tmp_path)
+    html, data = _embedded(paths["annotator1"].with_suffix(".html"))
+    lib = _re.search(r'<script id="audit-lib">(.*?)</script>', html, _re.S).group(1)
+    harness = tmp_path / "harness.js"
+    out_csv = tmp_path / "exported.csv"
+    harness.write_text(lib + """
+const fs = require('fs');
+const data = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const state = {};
+data.rows.forEach((r, i) => { state[r.audit_id] = {label: i % 2 ? 'grounded' : 'false_abstention', notes: 'ghi chú, "x"\\nhai dòng', t: 1}; });
+fs.writeFileSync(process.argv[3], buildCsv(data, state), 'utf8');
+""", encoding="utf-8")
+    data_json = tmp_path / "data.json"
+    data_json.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    _subprocess.run(["node", str(harness), str(data_json), str(out_csv)], check=True)
+
+    raw = out_csv.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")                       # BOM để Excel đọc đúng tiếng Việt
+    got = sa.read_annotations(out_csv)
+    assert [r["audit_id"] for r in got] == [s["audit_id"] for s in samples]
+    assert [r["label"] for r in got] == ["false_abstention" if i % 2 == 0 else "grounded" for i in range(len(samples))]
+    assert got[0]["notes"] == 'ghi chú, "x"\nhai dòng'
+    exported, original = _read_csv(out_csv), _read_csv(paths["annotator1"])
+    for e, o in zip(exported, original):                           # các cột khác giữ nguyên từng ký tự
+        assert {k: e[k] for k in ("audit_id", "domain", "question", "contexts", "predicted_answer")} == \
+               {k: o[k] for k in ("audit_id", "domain", "question", "contexts", "predicted_answer")}

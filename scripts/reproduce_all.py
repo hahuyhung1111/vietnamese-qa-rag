@@ -22,7 +22,8 @@ Luồng:
 
 Các bảng: `retrieval` (Recall@k, MRR@10 theo miền), `retrieval_ablation`, `extractive_qa` (EM/F1 HasAns/NoAns/
 Overall), `rag_comparison` (ba hệ thống ở k chính), `hallucination` (trả lời bừa, từ chối nhầm, trích dẫn sai,
-faithfulness theo miền), `rag_k_sweep` (theo k), và từ kết quả chấm tay (`scripts/summarize_audit.py`):
+faithfulness theo miền), `rag_abstention` (từ chối trên câu có đáp án, tách theo việc ngữ cảnh có đoạn được gán
+nhãn hay không), `rag_k_sweep` (theo k), và từ kết quả chấm tay (`scripts/summarize_audit.py`):
 `audit_labels`, `audit_labels_by_stratum` (tỉ lệ nhãn người chấm), `audit_agreement` (Cohen's kappa),
 `audit_vs_auto` (nhãn người so với chỉ số tự động).
 
@@ -199,7 +200,8 @@ def _systems(summary: Mapping[str, Any]) -> list[str]:
 
 
 def build_rag_tables(results_dir: Path) -> dict[str, Table]:
-    """Bảng so sánh ba hệ thống và bảng ảo giác ở k chính, từ `summary.json` của `scripts/eval_rag.py`."""
+    """Bảng so sánh ba hệ thống, bảng ảo giác và bảng từ chối theo đoạn vàng ở k chính, từ `summary.json` của
+    `scripts/eval_rag.py`."""
     summary = _read_json(results_dir / "summary.json")
     if summary is None:
         return {}
@@ -241,11 +243,24 @@ def build_rag_tables(results_dir: Path) -> dict[str, Table]:
                 row["Faithfulness"] = get(s, f"{scope}/faithfulness")
             hallucination.append(row)
 
+    # Phân tích lỗi: tỉ lệ từ chối trên câu có đáp án, tách theo việc ngữ cảnh có đoạn được gán nhãn hay không
+    a_columns = ["Hệ thống", "Miền", "Có đoạn vàng", "Từ chối khi có đoạn vàng", "Trượt đoạn vàng",
+                 "Từ chối khi trượt đoạn vàng"]
+    abstention = [{"Hệ thống": SYSTEM_NAMES[s], "Miền": scope, "Có đoạn vàng": get(s, f"{scope}/n_gold_hit"),
+                   "Từ chối khi có đoạn vàng": get(s, f"{scope}/false_abstention_gold_hit"),
+                   "Trượt đoạn vàng": get(s, f"{scope}/n_gold_miss"),
+                   "Từ chối khi trượt đoạn vàng": get(s, f"{scope}/abstention_gold_miss")}
+                  for s in systems for scope in ("wiki", "law") if get(s, f"{scope}/n_gold_hit") is not None]
+
     notes = list(summary.get("warnings", []))
     if summary.get("mock"):
         notes.insert(0, "Kết quả giả lập, không phải số thật.")
-    return {"rag_comparison": Table(f"So sánh ba hệ thống RAG (k = {k})", columns, comparison, notes),
-            "hallucination": Table(f"Kiểm định ảo giác (k = {k})", h_columns, hallucination, notes)}
+    tables = {"rag_comparison": Table(f"So sánh ba hệ thống RAG (k = {k})", columns, comparison, notes),
+              "hallucination": Table(f"Kiểm định ảo giác (k = {k})", h_columns, hallucination, notes)}
+    if abstention:
+        tables["rag_abstention"] = Table(f"Từ chối theo việc truy hồi có đoạn vàng (k = {k})", a_columns,
+                                         abstention, notes)
+    return tables
 
 
 def build_k_sweep_table(results_dir: Path) -> Table | None:
@@ -376,7 +391,7 @@ def collect_tables(steps: Mapping[str, Step]) -> dict[str, tuple[Table | None, s
         tables["extractive_qa"] = (build_extractive_qa_table(steps["extractive_qa"].results_dir), "extractive_qa")
     if "rag" in steps:
         built = build_rag_tables(steps["rag"].results_dir)
-        for name in ("rag_comparison", "hallucination"):
+        for name in ("rag_comparison", "hallucination", "rag_abstention"):
             tables[name] = (built.get(name), "rag")
     if "rag_ksweep" in steps:
         tables["rag_k_sweep"] = (build_k_sweep_table(steps["rag_ksweep"].results_dir), "rag_ksweep")

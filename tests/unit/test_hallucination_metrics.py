@@ -218,6 +218,35 @@ def test_records_without_gold_answer_text_are_not_scored_for_em_f1():
     assert s["wiki/n_has_answer_text"] == s["wiki/n_has_answer"] == 2
 
 
+def test_abstention_split_by_gold_in_context():
+    # Câu có đáp án và có nhãn đoạn: tách từ chối theo việc ngữ cảnh có chứa đoạn được gán nhãn hay không,
+    # để phân biệt từ chối nhầm thật (có đoạn vàng) với từ chối khi bộ truy hồi bỏ sót đoạn vàng.
+    recs = [
+        _rec("a1", "qlora"),                                                         # có đoạn vàng c1, trả lời
+        _rec("a2", "qlora", answer=REFUSAL, cited=()),                               # có đoạn vàng, từ chối nhầm
+        _rec("a3", "qlora", answer=REFUSAL, cited=(), positives=("c9",)),            # trượt đoạn vàng, từ chối
+        _rec("a4", "qlora", answer="Bịa ra [2].", cited=("c2",), positives=("c9",)),  # trượt, vẫn trả lời
+        _rec("a5", "qlora", answer=REFUSAL, cited=(), positives=("c8", "c2")),       # một nhãn trúng: có đoạn vàng
+        _rec("n1", "qlora", impossible=True, answer=REFUSAL, cited=()),              # không đáp án: không tính
+        _rec("l1", "qlora", domain="law", answer=REFUSAL, cited=(), positives=()),   # không có nhãn đoạn: không tính
+    ]
+    summary, _ = hm.evaluate_rag_and_hallucination(recs, audit_sample_size=0)
+    s = {k.split("/", 1)[1]: v for k, v in summary.items() if k.startswith("qlora/")}
+    assert s["overall/n_gold_hit"] == 3 and s["overall/n_gold_miss"] == 2
+    assert s["overall/false_abstention_gold_hit"] == pytest.approx(2 / 3)   # a2, a5 trên a1, a2, a5
+    assert s["overall/abstention_gold_miss"] == pytest.approx(1 / 2)        # a3 trên a3, a4
+    assert s["overall/false_abstention_rate"] == pytest.approx(4 / 6)       # định nghĩa cũ giữ nguyên
+    assert "law/n_gold_hit" not in s and "law/abstention_gold_miss" not in s
+
+
+def test_abstention_split_omits_rate_without_records():
+    recs = [_rec("a1", "zero_shot"), _rec("a2", "zero_shot", answer=REFUSAL, cited=())]
+    summary, _ = hm.evaluate_rag_and_hallucination(recs, audit_sample_size=0)
+    assert summary["zero_shot/overall/n_gold_miss"] == 0
+    assert "zero_shot/overall/abstention_gold_miss" not in summary
+    assert summary["zero_shot/overall/false_abstention_gold_hit"] == pytest.approx(1 / 2)
+
+
 def test_summary_faithfulness_only_on_answered_records():
     scorer = FakeScorer({}, default=0.2)
     summary, _ = hm.evaluate_rag_and_hallucination(_small_records(), nli_scorer=scorer, audit_sample_size=0)

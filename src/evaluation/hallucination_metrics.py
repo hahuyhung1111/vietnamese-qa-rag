@@ -20,6 +20,10 @@ Các chỉ số (tính riêng từng hệ thống, cho toàn tập và từng mi
   - `false_abstention_rate`: tỉ lệ từ chối nhầm.
   - `citation_precision`: tỉ lệ đoạn được trích có trong `positive_ids`, chỉ tính trên câu có trích dẫn.
   - `citation_recall`: tỉ lệ `positive_ids` được trích, tính trên mọi câu có đáp án (từ chối tính 0).
+  - Tách từ chối theo truy hồi (câu có `positive_ids`): `false_abstention_gold_hit` là tỉ lệ từ chối khi ngữ cảnh
+    có ít nhất một đoạn được gán nhãn (từ chối nhầm của bộ trả lời), `abstention_gold_miss` là tỉ lệ từ chối khi
+    ngữ cảnh không có đoạn nào được gán nhãn (bộ truy hồi bỏ sót, từ chối là hợp lý); `n_gold_hit`, `n_gold_miss`
+    là mẫu số.
 - Câu không có đáp án: `false_answer_rate` (trả lời bừa).
   - Câu có đáp án nhưng không có chuỗi đáp án chuẩn (Zalo Legal chỉ gán nhãn đoạn liên quan) không tính vào
     `answer_containment`, `em*`, `f1*` (không xác định, không phải 0), vẫn tính vào từ chối nhầm và trích dẫn.
@@ -358,6 +362,7 @@ def _score_record(rec: Mapping[str, Any], scorer: Scorer | None, patterns: Itera
         if positives:
             out["precision"], out["recall"] = compute_citation_precision_recall(cited, positives)
             out["has_citation"] = bool(cited)
+            out["gold_hit"] = bool(positives & {str(c["id"]) for c in contexts})
     else:
         out["em"] = out["f1"] = float(abstained)
     if scorer is not None:
@@ -387,6 +392,14 @@ def _summarize(pairs: list[tuple[Mapping[str, Any], dict[str, Any]]]) -> dict[st
         with_citation = [s for s in cited if s["has_citation"]]
         if with_citation:
             m["citation_precision"] = mean(s["precision"] for s in with_citation)
+        hit = [s for s in cited if s["gold_hit"]]
+        miss = [s for s in cited if not s["gold_hit"]]
+        if cited:
+            m["n_gold_hit"], m["n_gold_miss"] = len(hit), len(miss)
+        if hit:
+            m["false_abstention_gold_hit"] = mean(float(s["abstained"]) for s in hit)
+        if miss:
+            m["abstention_gold_miss"] = mean(float(s["abstained"]) for s in miss)
     if no:
         m["false_answer_rate"] = mean(float(not s["abstained"]) for s in no)
     all_scores = [s for _, s in pairs]

@@ -288,3 +288,134 @@ def test_demo_backend_runs_real_retriever_and_readers(retrieval_cfg, monkeypatch
         assert {c["domain"] for c in result["contexts"]} == {"wiki"}
         cited = [c for c in result["contexts"] if c["cited"]]
         assert len(cited) == 1 and "vân nam" in result["answer"].lower()
+
+
+# ---------------------------------------------------------------- reader dựng từ checkpoint (T038)
+# Đường thật của T038: qa_meta.json -> ExtractiveReader.from_pretrained -> build_span_predictor ->
+# make_span_predictor(featurize, predict_logits). Chỉ phần cần mô hình (cửa sổ trượt + encoder) là oracle, tách thành
+# `featurize` (một cửa sổ mỗi đoạn, logit đặt sẵn) và `predict_logits` (gom logit mọi cửa sổ thành mảng [F, L]).
+def oracle_featurize(question: str, context: str, example_id: str) -> list[dict[str, Any]]:
+    offsets: list[tuple[int, int] | None] = [None]
+    pos = 0
+    for word in context.split():
+        begin = context.index(word, pos)
+        offsets.append((begin, begin + len(word)))
+        pos = begin + len(word)
+    start, end = np.zeros(len(offsets)), np.zeros(len(offsets))
+    span = _find_answer(question, context)
+    if span is None:
+        start[0] = end[0] = 10.0
+    else:
+        tokens = [i for i, o in enumerate(offsets) if o is not None and o[1] > span[0] and o[0] < span[1]]
+        start[tokens[0]] = end[tokens[-1]] = 10.0
+    return [{"example_id": example_id, "offset_mapping": offsets, "_start": start, "_end": end}]
+
+
+def oracle_predict_logits(features: Sequence[Mapping[str, Any]]) -> tuple[np.ndarray, np.ndarray]:
+    width = max(len(f["_start"]) for f in features)
+    pad = lambda key: np.stack([np.pad(f[key], (0, width - len(f[key])), constant_values=-1e4)  # noqa: E731
+                                for f in features])
+    return pad("_start"), pad("_end")
+
+
+@pytest.fixture
+def qa_checkpoint(tmp_path, monkeypatch):
+    """Thư mục checkpoint chỉ có qa_meta.json; build_span_predictor dựng span_predictor từ oracle theo meta."""
+    import json
+
+    import src.qa.reader as reader_mod
+
+    ckpt = tmp_path / "qa-oracle"
+    ckpt.mkdir()
+    meta = {"model_name": "oracle", "word_segment": False, "max_len": 256, "stride": 64, "n_best_size": 20,
+            "max_answer_len": 40, "null_threshold": 0.0}
+    (ckpt / "qa_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    built: list[dict[str, Any]] = []
+
+    def build(checkpoint_dir, meta, **kwargs):
+        assert Path(checkpoint_dir) == ckpt
+        built.append(dict(meta))
+        return reader_mod.make_span_predictor(oracle_featurize, oracle_predict_logits,
+                                              n_best_size=int(meta["n_best_size"]),
+                                              max_answer_len=int(meta["max_answer_len"]))
+
+    monkeypatch.setattr(reader_mod, "build_span_predictor", build)
+    return ckpt, built
+
+
+def _bm25(cfg):
+    from src.demo.retrievers import build_retriever
+
+    corpus = load_mock_corpus()
+    return corpus, build_retriever("bm25", corpus, cfg, log=lambda _: None)
+
+
+def test_checkpoint_reader_through_eval_rag_matches_oracle_reader(retrieval_cfg, qa_checkpoint):
+    ckpt, built = qa_checkpoint
+    cfg = load_config(ROOT / "configs" / "generation_qlora.yaml", [f"extractive.checkpoint_dir={ckpt}"])
+    reader = er.make_reader_factory(cfg)("extractive")
+    assert isinstance(reader, ExtractiveReader) and reader.null_threshold == 0.0 and reader.refusal_text == REFUSAL
+    assert len(built) == 1 and (built[0]["max_len"], built[0]["stride"]) == (256, 64)
+
+    corpus, retriever = _bm25(retrieval_cfg)
+    run = lambda r: er.run_evaluation(SAMPLES, corpus, retriever, systems=["extractive"], k_values=[1, 3],  # noqa: E731
+                                      reader_factory=lambda _: r, release=lambda _: None)
+    from_ckpt = {(row["qid"], row["k"]): (row["predicted_answer"], row["cited_ids"]) for row in run(reader)}
+    direct = {(row["qid"], row["k"]): (row["predicted_answer"], row["cited_ids"])
+              for row in run(ExtractiveReader(oracle_span_predictor, null_threshold=0.0))}
+    assert from_ckpt == direct and len(from_ckpt) == 2 * len(SAMPLES)
+
+
+def _load_eval_qa():
+    import sys
+
+    name = "eval_qa_e2e"
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / "eval_qa.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_eval_qa_real_mode_scores_gold_contexts_and_extractive_rag(retrieval_cfg, qa_checkpoint, tmp_path,
+                                                                   monkeypatch):
+    import json
+
+    ckpt, _ = qa_checkpoint
+    eq = _load_eval_qa()
+    corpus, retriever = _bm25(retrieval_cfg)
+    wiki = [s for s in SAMPLES if s["domain"] == "wiki"]
+    fallback = next(iter(corpus))           # câu không đáp án: đọc một đoạn bất kỳ, oracle phải từ chối
+    with_context = [{**s, "context": corpus[s["positive_ids"][0] if s["positive_ids"] else fallback]["text"]}
+                    for s in wiki]
+    monkeypatch.setattr(eq, "load_test_samples", lambda config, **kwargs: with_context)
+    monkeypatch.setattr(eq, "_load_rag_inputs", lambda args, seed: (corpus, wiki, retriever))
+    out = tmp_path / "eval_qa"
+    assert eq.main(["--config", "configs/qa_phobert.yaml", "--checkpoint-dir", str(ckpt), "--output-dir", str(out),
+                    "--sweep-threshold", "--rag", "--k", "3", "--override", "wandb.enabled=false"]) == 0
+
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    gold = summary["models"]["qa-phobert-maxlen256"]
+    assert gold["has_ans"]["em"] == gold["no_ans"]["em"] == 1.0 and gold["null_threshold"] == 0.0
+    (rag,) = summary["rag"].values()
+    # oracle trả lời đúng khi và chỉ khi một trong 3 đoạn truy hồi chứa đáp án; câu không đáp án luôn từ chối
+    answerable = [s for s in wiki if not s["is_impossible"]]
+    top3 = {s["qid"]: [cid for cid, _ in retriever.retrieve(s["question"], 3)] for s in answerable}
+    contains = [any(_find_answer(s["question"], corpus[cid]["text"]) for cid in top3[s["qid"]]) for s in answerable]
+    assert rag["has_ans"]["em"] == pytest.approx(np.mean(contains)) and rag["no_ans"]["em"] == 1.0
+    assert rag["gold_in_context"] == pytest.approx(
+        np.mean([bool(set(s["positive_ids"]) & set(top3[s["qid"]])) for s in answerable]))
+    assert rag["k"] == 3
+
+
+def test_checkpoint_reader_handles_edge_cases(qa_checkpoint):
+    ckpt, _ = qa_checkpoint
+    reader = ExtractiveReader.from_pretrained(ckpt, refusal_text=REFUSAL)
+    corpus = load_mock_corpus()
+    question = next(s for s in SAMPLES if s["qid"] == "viquad_mock_004")["question"]
+    gold = next(c for c in corpus.values() if _find_answer(question, c["text"]))
+    assert reader.answer("  ", [gold])["cited_ids"] == []                       # câu hỏi rỗng
+    assert reader.answer(question, []) == {"answer": REFUSAL, "cited_ids": []}  # không có đoạn
+    empty = {**gold, "id": "rong", "text": ""}                                  # đoạn rỗng: luôn từ chối đoạn đó
+    out = reader.answer(question, [empty, gold, dict(gold, id="trung")])        # hai đoạn trùng nội dung
+    assert out["cited_ids"] == [gold["id"]] and "vân nam" in out["answer"].lower()

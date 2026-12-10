@@ -8,7 +8,9 @@ Chạy từ thư mục gốc repo, sau khi có `outputs/hallucination_audit_100.
     python scripts/summarize_audit.py prepare
 
     # 2. Người 1 chấm audit_annotator1.csv (100 dòng), người 2 chấm độc lập audit_annotator2.csv (30 dòng),
-    #    điền cột human_grounding_label theo data/annotations/HUONG_DAN_CHAM.md
+    #    điền cột human_grounding_label theo data/annotations/HUONG_DAN_CHAM.md. Cách dễ đọc nhất: mở
+    #    audit_annotator1.html / audit_annotator2.html (prepare tạo sẵn), chấm từng mẫu rồi bấm "Lưu CSV".
+    python scripts/summarize_audit.py html      # dựng lại trang HTML từ CSV hiện có (giữ nhãn đã lưu)
 
     # 3. Tổng hợp: tỉ lệ nhãn theo hệ thống, độ đồng thuận, đối chiếu chỉ số tự động
     python scripts/summarize_audit.py summarize                 # báo lỗi nếu còn dòng chưa chấm hoặc nhãn sai
@@ -28,10 +30,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import random
 import sys
+import time
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -82,9 +86,16 @@ Quy tắc khi phân vân:
 Cách làm:
 - Người 1 chấm `audit_annotator1.csv` (100 dòng). Người 2 chấm `audit_annotator2.csv` (30 dòng) **độc lập**, không xem
   tệp của người 1. Hai tệp dùng để tính độ đồng thuận (Cohen's kappa).
-- Mở bằng Excel hoặc Google Sheets. Được sắp xếp, lọc dòng; không sửa cột `audit_id`, không xóa dòng.
-- Lưu lại dạng CSV: Excel chọn **File → Save As → CSV UTF-8 (Comma delimited)**; Google Sheets chọn
-  **File → Download → Comma-separated values**, rồi đặt lại đúng tên tệp cũ trong thư mục này.
+- **Cách nên dùng:** mở `audit_annotator1.html` (người 2: `audit_annotator2.html`) bằng Chrome hoặc Edge. Mỗi màn hình
+  là một mẫu: câu hỏi, câu trả lời, các đoạn văn tách riêng (đoạn được trích có viền xanh, cụm đáp án được tô vàng).
+  Chọn nhãn bằng nút hoặc phím `1`–`5`, `←`/`→` để chuyển mẫu, `N` tới mẫu chưa chấm tiếp theo. Trang tự lưu tiến độ
+  trong trình duyệt; bấm **Lưu CSV** (`Ctrl+S`) và chọn ghi đè đúng tệp `.csv` cùng tên trong thư mục này (trình duyệt
+  khác Chrome/Edge sẽ tải tệp về thư mục Downloads, chép đè vào đây). Lưu CSV thường xuyên.
+- Trang được dựng lại từ tệp CSV bằng `python scripts/summarize_audit.py html` (giữ các nhãn đã lưu trong CSV); lưu
+  CSV trước khi chạy lệnh này.
+- Vẫn có thể chấm thẳng trong Excel hoặc Google Sheets: không sửa cột `audit_id`, không xóa dòng, lưu lại dạng CSV
+  (Excel: **File → Save As → CSV UTF-8 (Comma delimited)**; Google Sheets: **File → Download → Comma-separated
+  values**) với đúng tên tệp cũ trong thư mục này.
 - Xem tiến độ: `python scripts/summarize_audit.py summarize --partial`.
 - Sau khi hai người chấm xong, thống nhất các mẫu trong `outputs/audit_summary/disagreements.csv`, sửa nhãn đã thống
   nhất vào tệp của người 1, rồi chạy lại `python scripts/summarize_audit.py summarize`.
@@ -133,12 +144,14 @@ def prepare_annotation_files(samples: Sequence[Mapping[str, Any]], out_dir: str 
     _write_annotation_csv(paths["annotator1"], samples)
     _write_annotation_csv(paths["annotator2"], [s for s in samples if s.get("double_annotated")])
     paths["guide"].write_text(GUIDE, encoding="utf-8")
+    paths["html1"] = write_annotation_html(paths["annotator1"])
+    paths["html2"] = write_annotation_html(paths["annotator2"])
     return paths
 
 
 # ---------------------------------------------------------------- đọc tệp đã chấm
-def read_annotations(path: str | Path) -> list[dict[str, str]]:
-    """Đọc tệp đã chấm → `[{audit_id, label, notes}]`; nhãn bỏ khoảng trắng và hoa thường.
+def _read_table(path: str | Path) -> tuple[list[str], list[dict[str, str]]]:
+    """(tên cột, các dòng) của tệp chấm; tên cột đã bỏ khoảng trắng.
 
     Chịu được tệp Excel lưu theo locale khác: phân cách `;` và mã hóa không phải UTF-8 (đọc lại bằng cp1252; nhãn và
     `audit_id` là chữ ASCII nên không ảnh hưởng, chỉ ghi chú có thể lỗi dấu).
@@ -152,18 +165,93 @@ def read_annotations(path: str | Path) -> list[dict[str, str]]:
     delimiter = ";" if header.count(";") > header.count(",") else ","
     reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=delimiter)
     fields = [f.strip() for f in reader.fieldnames or []]
+    rows = [{(k or "").strip(): (v or "") for k, v in row.items()} for row in reader]
+    return fields, rows
+
+
+def read_annotations(path: str | Path) -> list[dict[str, str]]:
+    """Đọc tệp đã chấm → `[{audit_id, label, notes}]`; nhãn bỏ khoảng trắng và hoa thường."""
+    fields, table = _read_table(path)
     missing = [c for c in ("audit_id", "human_grounding_label") if c not in fields]
     if missing:
         raise ValueError(f"{path}: thiếu cột {missing}")
     rows = []
-    for row in reader:
-        row = {(k or "").strip(): v for k, v in row.items()}
+    for row in table:
         audit_id = (row.get("audit_id") or "").strip()
         if not audit_id:
             continue
         rows.append({"audit_id": audit_id, "label": (row.get("human_grounding_label") or "").strip().lower(),
                      "notes": (row.get("human_notes") or "").strip()})
     return rows
+
+
+# ---------------------------------------------------------------- trang HTML chấm tay
+HTML_TEMPLATE = Path(__file__).with_name("audit_annotator_template.html")
+LABEL_INFO = {
+    "grounded": ("Bám tài liệu", "Trả lời câu hỏi và mọi thông tin đều có trong các đoạn văn."),
+    "intrinsic_hallucination": ("Ảo giác nội tại", "Mâu thuẫn hoặc bóp méo đoạn văn: sai số, tên, thời gian, quan hệ."),
+    "extrinsic_hallucination": ("Ảo giác ngoại lai", "Thêm thông tin không có trong đoạn văn (kể cả khi đúng ngoài đời)."),
+    "correct_abstention": ("Từ chối đúng", "Mô hình từ chối và các đoạn văn thật sự không đủ để trả lời."),
+    "false_abstention": ("Từ chối nhầm", "Mô hình từ chối dù các đoạn văn có đáp án."),
+}
+
+
+def split_contexts(text: str) -> list[dict[str, Any]]:
+    """Tách chuỗi `contexts` của tệp chấm (dạng `[1] tiêu đề: đoạn\\n\\n[2] ...`) thành `[{n, title, text}]`.
+
+    Chỉ cắt tại `\\n\\n[n] ` với `n` tăng dần đúng thứ tự, nên `[3]` hay dòng trống nằm trong đoạn văn không làm cắt sai.
+    """
+    parts: list[str] = []
+    rest, n = text, 1
+    if not rest.startswith(f"[{n}] "):
+        return [{"n": 1, "title": "", "text": text}] if text.strip() else []
+    while True:
+        marker = f"\n\n[{n + 1}] "
+        idx = rest.find(marker)
+        if idx < 0:
+            parts.append(rest)
+            break
+        parts.append(rest[:idx])
+        rest, n = rest[idx + 2:], n + 1
+    out = []
+    for i, part in enumerate(parts, start=1):
+        body = part[len(f"[{i}] "):]
+        title, sep, passage = body.partition(": ")
+        out.append({"n": i, "title": title if sep else "", "text": passage if sep else body})
+    return out
+
+
+def write_annotation_html(csv_path: str | Path, html_path: str | Path | None = None) -> Path:
+    """Dựng trang chấm tay (một tệp HTML chạy offline) từ tệp chấm CSV, giữ nhãn và ghi chú đã có trong CSV.
+
+    Trang chỉ chứa các cột của tệp chấm (không có tên hệ thống). Nút "Lưu CSV" xuất lại đúng các cột
+    `ANNOTATION_COLUMNS`, nên `read_annotations` đọc được như tệp gốc.
+    """
+    csv_path = Path(csv_path)
+    out = Path(html_path) if html_path else csv_path.with_suffix(".html")
+    fields, table = _read_table(csv_path)
+    missing = [c for c in ANNOTATION_COLUMNS if c not in fields]
+    if missing:
+        raise ValueError(f"{csv_path}: thiếu cột {missing}")
+    rows = [{"audit_id": r["audit_id"].strip(), "domain": r["domain"], "question": r["question"],
+             "contexts": split_contexts(r["contexts"]), "contexts_raw": r["contexts"],
+             "predicted_answer": r["predicted_answer"],
+             "label": r["human_grounding_label"].strip().lower(), "notes": r["human_notes"]}
+            for r in table if r.get("audit_id", "").strip()]
+    data = {
+        "file": csv_path.name,
+        "fingerprint": hashlib.sha1("|".join(r["audit_id"] for r in rows).encode("utf-8")).hexdigest()[:12],
+        "generated_at": int(time.time() * 1000),
+        "columns": list(ANNOTATION_COLUMNS),
+        "labels": [{"id": k, "name": LABEL_INFO[k][0], "desc": LABEL_INFO[k][1]} for k in HUMAN_LABELS],
+        "rows": rows,
+    }
+    # "<" → < để chuỗi trong dữ liệu (vd. "</script>") không đóng được khối script
+    payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+    html = HTML_TEMPLATE.read_text(encoding="utf-8")
+    html = html.replace("__TITLE__", csv_path.name).replace("__AUDIT_DATA__", payload)
+    out.write_text(html, encoding="utf-8")
+    return out
 
 
 # ---------------------------------------------------------------- chỉ số
@@ -354,7 +442,7 @@ def _print_summary(summary: Mapping[str, Any]) -> None:
 # ---------------------------------------------------------------- CLI
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["prepare", "summarize"])
+    parser.add_argument("command", choices=["prepare", "html", "summarize"])
     parser.add_argument("--config", default="configs/generation_qlora.yaml")
     parser.add_argument("--audit", help="Tệp JSONL 100 mẫu (mặc định audit.output_jsonl trong config)")
     parser.add_argument("--annotation-dir", help="Thư mục tệp chấm (mặc định audit.annotation_dir)")
@@ -372,6 +460,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     ann_dir = _resolve(args.annotation_dir or audit_cfg.get("annotation_dir", "data/annotations"))
     out_dir = _resolve(args.output_dir)
 
+    if args.command == "html":
+        files = [ann_dir / name for name in ANNOTATOR_FILES if (ann_dir / name).is_file()]
+        if not files:
+            print(f"[summarize_audit] chưa có tệp chấm trong {ann_dir}: chạy `prepare` trước")
+            return 1
+        (ann_dir / GUIDE_FILE).write_text(GUIDE, encoding="utf-8")
+        for f in files:
+            print(f"[summarize_audit] đã dựng {write_annotation_html(f)} từ {f.name}")
+        return 0
+
     if args.command == "summarize" and args.mock:
         samples, ann1, ann2 = mock_inputs()
     else:
@@ -387,7 +485,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"[summarize_audit] {err}")
             return 1
         print(f"[summarize_audit] đã tạo {paths['annotator1']} ({len(samples)} dòng), {paths['annotator2']} "
-              f"({sum(bool(s.get('double_annotated')) for s in samples)} dòng) và {paths['guide']}")
+              f"({sum(bool(s.get('double_annotated')) for s in samples)} dòng), {paths['guide']} và trang chấm "
+              f"{paths['html1'].name}, {paths['html2'].name}")
         return 0
 
     if not args.mock:

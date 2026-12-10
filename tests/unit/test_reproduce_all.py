@@ -121,6 +121,10 @@ def _rag_summary(path: Path, k_values=(1, 5), with_nli=True):
                                 f"{base}/citation_recall": 0.6, f"{base}/n": 10, f"{base}/n_no_answer": 4})
                 if with_nli and k == k_values[-1]:
                     metrics[f"{base}/faithfulness"] = 0.9
+                if scope != "overall":
+                    metrics.update({f"{base}/n_gold_hit": 8, f"{base}/n_gold_miss": 2,
+                                    f"{base}/false_abstention_gold_hit": 0.1 * i,
+                                    f"{base}/abstention_gold_miss": 0.25 + 0.25 * i})
             metrics.update({f"k{k}/{system}/latency/mean_sec": 1.0 + i, f"k{k}/{system}/latency/p95_sec": 2.0 + i,
                             f"k{k}/{system}/latency/meets_target": 1.0})
         metrics[f"k{k}/retrieval/wiki/gold_in_context"] = 0.7
@@ -140,6 +144,26 @@ def test_rag_comparison_table_uses_main_k(tmp_path):
     assert qlora["Chứa đáp án (wiki)"] == pytest.approx(0.7) and qlora["Trả lời bừa (wiki)"] == pytest.approx(0.2)
     assert qlora["Latency TB (s)"] == 3.0 and "Faithfulness" in columns
     assert tables["rag_comparison"].notes == ["cảnh báo thử"]
+
+
+def test_abstention_table_splits_by_gold_in_context(tmp_path):
+    _rag_summary(tmp_path / "rag")
+    table = ra.build_rag_tables(tmp_path / "rag")["rag_abstention"]
+    assert len(table.rows) == 6                                   # 3 hệ thống x 2 miền
+    qlora_law = next(r for r in table.rows if r["Hệ thống"] == "Qwen3-4B + QLoRA" and r["Miền"] == "law")
+    assert qlora_law["Có đoạn vàng"] == 8 and qlora_law["Trượt đoạn vàng"] == 2
+    assert qlora_law["Từ chối khi có đoạn vàng"] == pytest.approx(0.2)
+    assert qlora_law["Từ chối khi trượt đoạn vàng"] == pytest.approx(0.75)
+    assert table.notes == ["cảnh báo thử"]
+
+
+def test_abstention_table_skips_scopes_without_split(tmp_path):
+    _rag_summary(tmp_path / "rag")
+    summary_path = tmp_path / "rag" / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["metrics"] = {k: v for k, v in summary["metrics"].items() if "/law/" not in k or "gold" not in k}
+    summary_path.write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
+    assert {r["Miền"] for r in ra.build_rag_tables(tmp_path / "rag")["rag_abstention"].rows} == {"wiki"}
 
 
 def test_faithfulness_column_dropped_without_nli(tmp_path):
@@ -277,6 +301,7 @@ def test_collect_only_builds_tables_without_running(tmp_path, monkeypatch):
     final = tmp_path / "final"
     assert len(_read_csv(final / "rag_comparison.csv")) == 3
     assert (final / "hallucination.tex").is_file() and (final / "rag_k_sweep.md").is_file()
+    assert len(_read_csv(final / "rag_abstention.csv")) == 6
     assert (final / "audit" / "audit.csv").is_file()
     index = (final / "README.md").read_text(encoding="utf-8")
     assert "rag_comparison" in index and "chưa có kết quả" in index      # bảng truy hồi/extractive chưa có
@@ -314,6 +339,7 @@ def test_mock_end_to_end_runs_real_scripts(tmp_path):
     assert {r["Hệ thống"] for r in _read_csv(final / "rag_comparison.csv")} == {
         "Extractive RAG", "Qwen3-4B zero-shot", "Qwen3-4B + QLoRA"}
     assert len(_read_csv(final / "rag_k_sweep.csv")) == 12
+    assert len(_read_csv(final / "rag_abstention.csv")) == 6
     assert len(_read_csv(final / "extractive_qa.csv")) == 1
     assert len(_read_csv(final / "audit_labels.csv")) == 2 and len(_read_csv(final / "audit_agreement.csv")) == 2
     manifest = json.loads((final / "manifest.json").read_text(encoding="utf-8"))

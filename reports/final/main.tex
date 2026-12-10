@@ -47,8 +47,8 @@ UIT-ViQuAD 2.0, có xử lý câu hỏi không có đáp án. Hệ thống thứ
 reranker kết hợp với Qwen3-4B lượng tử hóa 4-bit, trả lời kèm số nguồn [n]. Để giảm ảo giác, chúng tôi tinh chỉnh
 Qwen3-4B bằng QLoRA trên 6.000 mẫu có ngữ cảnh, trong đó 30\% là mẫu dạy từ chối. Trên tập test (500 câu
 Wikipedia và 500 câu luật, 5 đoạn truy hồi mỗi câu), QLoRA giảm tỉ lệ trả lời bừa ở câu không có đáp án từ 0,689
-xuống 0,199, tăng độ trung thực đo bằng NLI từ 0,633 lên 0,958, tăng EM/F1 trên Wikipedia từ 0,094/0,274 lên
-0,516/0,606 và giảm thời gian phản hồi trung bình từ 12,4 xuống 6,4 giây trên GPU T4. Đổi lại, mô hình từ chối nhầm
+xuống 0,199, tăng độ trung thực đo bằng NLI từ 0,633 lên 0,958, tăng EM/F1 trên câu Wikipedia có đáp án từ
+0,000/0,258 lên 0,393/0,522 (kiểu SQuAD 2.0 trên toàn tập: từ 0,094/0,274 lên 0,516/0,606) và giảm thời gian phản hồi trung bình từ 12,4 xuống 6,4 giây trên GPU T4. Đổi lại, mô hình từ chối nhầm
 nhiều hơn, rõ nhất ở miền luật (0,416 so với 0,056), vì dữ liệu tinh chỉnh chỉ có Wikipedia.
 \cho{một câu kết quả truy hồi: Recall@10/MRR@10 của hybrid so với BM25 trên hai miền (TV2)}
 \cho{một câu kết quả Extractive QA: EM/F1 của PhoBERT và XLM-R trên test}
@@ -205,7 +205,8 @@ liệu, không phải việc trả lời.
 
 Câu có đáp án được chấm bằng: \textbf{chứa đáp án} (chỉ số chính, đáp án chuẩn xuất hiện nguyên cụm trong câu trả
 lời sau khi bỏ \texttt{[n]} và chuẩn hóa, vì LLM thường trả lời thành câu); \textbf{EM/F1} kiểu SQuAD; \textbf{từ chối
-nhầm}; \textbf{citation precision/recall} so với đoạn được gán nhãn. Câu không có đáp án được chấm bằng \textbf{trả lời
+nhầm}; \textbf{citation precision/recall} so với đoạn được gán nhãn. Precision chỉ tính trên câu có trích dẫn; recall
+tính trên mọi câu có đáp án. Với chứa đáp án, EM/F1 và recall, câu từ chối được 0. Câu không có đáp án được chấm bằng \textbf{trả lời
 bừa}, tức tỉ lệ không từ chối. EM/F1 toàn tập theo kiểu SQuAD 2.0: câu không có đáp án được 1 khi từ chối. Miền
 luật chỉ có nhãn đoạn liên quan, không có chuỗi đáp án, nên chỉ chấm trích dẫn, từ chối nhầm và độ trung thực.
 
@@ -324,27 +325,32 @@ bố của VLSP 2021 \citep{nguyen2022vimrc}}
 \centering
 \small
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{l ccccc cccc c}
+\begin{tabular}{l ccccccc ccc cc}
 \toprule
-& \multicolumn{5}{c}{Wikipedia (349 câu có đáp án, 151 không)} & \multicolumn{4}{c}{Luật (500 câu)} & \\
-\cmidrule(lr){2-6} \cmidrule(lr){7-10}
-Hệ thống & Chứa đ.án & EM / F1 & Từ chối nhầm & Trả lời bừa $\downarrow$ & Cit.\ P & Cit.\ P & Cit.\ R & Từ chối nhầm & NLI & Giây/câu \\
+& \multicolumn{7}{c}{Wikipedia (349 câu có đáp án, 151 không)} & \multicolumn{3}{c}{Luật (500 câu)} & \multicolumn{2}{c}{Cả hai miền} \\
+\cmidrule(lr){2-8} \cmidrule(lr){9-11} \cmidrule(lr){12-13}
+Hệ thống & Chứa đ.án & EM / F1 & EM / F1 (2.0) & Từ chối nhầm & Trả lời bừa $\downarrow$ & Cit.\ P & Cit.\ R & Cit.\ P & Cit.\ R & Từ chối nhầm & NLI & Giây/câu \\
 \midrule
-Extractive RAG & \so & \so & \so & \so & \so & \so & \so & \so & -- & \so \\
-Qwen3-4B zero-shot & \textbf{0,613} & 0,094 / 0,274 & \textbf{0,095} & 0,689 & 0,740 & 0,772 & \textbf{0,462} & \textbf{0,056} & 0,633 & 12,4 \\
-Qwen3-4B + QLoRA & 0,493 & \textbf{0,516 / 0,606} & 0,355 & \textbf{0,199} & \textbf{0,898} & \textbf{0,875} & 0,341 & 0,416 & \textbf{0,958} & \textbf{6,4} \\
+Extractive RAG & \so & \so & \so & \so & \so & \so & \so & \so & \so & \so & -- & \so \\
+Qwen3-4B zero-shot & \textbf{0,613} & 0,000 / 0,258 & 0,094 / 0,274 & \textbf{0,095} & 0,689 & 0,740 & \textbf{0,685} & 0,772 & \textbf{0,462} & \textbf{0,056} & 0,633 & 12,4 \\
+Qwen3-4B + QLoRA & 0,493 & \textbf{0,393 / 0,522} & \textbf{0,516 / 0,606} & 0,355 & \textbf{0,199} & \textbf{0,898} & 0,579 & \textbf{0,875} & 0,341 & 0,416 & \textbf{0,958} & \textbf{6,4} \\
 \bottomrule
 \end{tabular}}
 \caption{RAG trên tập test, truy hồi hybrid, $k = 5$, mọi hệ thống nhận cùng ngữ cảnh. Đoạn vàng nằm trong top-5 ở
-79,4\% câu Wikipedia có đáp án và 88,0\% câu luật. EM/F1 tính kiểu SQuAD 2.0 trên cả câu không có đáp án. NLI: độ
-trung thực trung bình trên câu đã trả lời, cả hai miền. Giây/câu: truy hồi cộng sinh, trung bình cả hai miền (p95:
+79,4\% câu Wikipedia có đáp án và 88,0\% câu luật. EM/F1: trên 349 câu có đáp án. EM/F1 (2.0): kiểu SQuAD 2.0 trên cả
+500 câu, câu không có đáp án được 1 khi từ chối. Cit.\ P: trên câu có trích dẫn; Cit.\ R: trên mọi câu có đáp án. NLI: độ
+trung thực trung bình trên câu đã trả lời. Giây/câu: truy hồi cộng sinh, trung bình cả hai miền (p95:
 25,6 và 14,7 giây). Tỉ lệ trích dẫn khống (trước khi lọc): 0,2\% và 1,0\%.}
 \label{tab:rag}
 \end{table*}
 
 Bảng~\ref{tab:rag} là kết quả chính. QLoRA giảm tỉ lệ trả lời bừa từ 0,689 xuống 0,199, tăng độ trung thực từ 0,633
-lên 0,958 và citation precision ở cả hai miền. Câu trả lời của QLoRA ngắn (trung bình 49 ký tự so với 283 ký tự),
-đúng định dạng đáp án ngắn của dữ liệu tinh chỉnh, nên EM/F1 tăng mạnh và thời gian sinh giảm một nửa. Ngược lại,
+lên 0,958 và citation precision ở cả hai miền. Citation recall của QLoRA thấp hơn vì câu từ chối được tính 0; chỉ xét
+câu có trả lời, recall của QLoRA cao hơn zero-shot (0,898 so với 0,756 ở Wikipedia, 0,584 so với 0,489 ở luật). Trên
+các câu Wikipedia có đáp án mà hệ thống trả lời, câu trả lời của QLoRA trung bình 49 ký tự so với 283 ký tự của
+zero-shot, đúng định dạng đáp án ngắn của dữ liệu tinh chỉnh. Nhờ vậy EM/F1 trên câu có đáp án tăng từ 0,000/0,258
+lên 0,393/0,522 và thời gian sinh giảm một nửa. EM/F1 kiểu SQuAD 2.0 còn tăng thêm vì QLoRA từ chối đúng 121/151
+câu không có đáp án, so với 47/151 của zero-shot. Ngược lại,
 QLoRA chứa đáp án ít hơn zero-shot (0,493 so với 0,613) vì từ chối nhiều hơn (mục~\ref{sec:err}). Cả hai hệ thống
 đạt thời gian phản hồi trung bình dưới 15 giây. \cho{so sánh với Extractive RAG khi có số}
 
@@ -403,7 +409,7 @@ Miền & Hệ thống & Có đoạn vàng & Trượt đoạn vàng \\
 \bottomrule
 \end{tabular}
 \caption{Tỉ lệ từ chối trên câu có đáp án, tách theo việc top-5 có chứa ít nhất một đoạn được gán nhãn hay không
-(test, $k = 5$).}
+(test, $k = 5$; bảng \texttt{rag\_abstention} do \texttt{scripts/reproduce\_all.py} sinh ra).}
 \label{tab:err}
 \end{table}
 

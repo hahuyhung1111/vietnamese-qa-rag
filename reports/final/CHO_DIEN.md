@@ -23,7 +23,7 @@ tìm `\cho{` và `\so` trong `main.tex`. Biên dịch trên Overleaf bằng XeLa
 | Abstract, Giới thiệu (3) | Kết quả Extractive QA | `scripts/eval_qa.py` sau T037/T038 |
 | 4.2 Thiết lập | Siêu tham số reader PhoBERT/XLM-R, thời gian, VRAM | `configs/qa_*.yaml`, log W&B |
 | Bảng Extractive QA | 12 ô `??` và nhận xét | `outputs/eval_qa/summary.json` |
-| Bảng RAG, dòng Extractive RAG | 9 ô `??` | notebook 04, `SYSTEMS = ["extractive"]`, `REUSE_FROM` lần chạy `main` |
+| Bảng RAG, dòng Extractive RAG | 11 ô `??` | notebook 04, `SYSTEMS = ["extractive"]`, `REUSE_FROM` lần chạy `main` |
 | 5.2 Phân tích lỗi luật | Đọc 20–30 câu luật QLoRA từ chối dù có đoạn đúng, phân loại nguyên nhân, 1–2 ví dụ | `outputs/eval_rag/predictions_qlora_k5.jsonl` |
 | 5.3 Số đoạn $k$ | Bảng hoặc hình khảo sát $k$ | notebook 04, `RUN = "ksweep"` |
 | 5.4 Chấm tay | Tỉ lệ 5 nhãn, Cohen's kappa, khớp với NLI | `python scripts/summarize_audit.py summarize` |

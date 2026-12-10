@@ -22,7 +22,7 @@ Tài liệu này ghi lại việc sử dụng công cụ AI trong suốt quá tr
 
 | Ngày | Công cụ | Mục đích sử dụng | Tệp bị ảnh hưởng | Xác nhận đã đọc hiểu |
 |---|---|---|---|---|
-| _Sẽ cập nhật sau Phase 3_ | — | — | — | — |
+| 2026-12-10 | Codex | Review và bổ sung hồi quy Phase 12 (T082/T083): NFC/NFD qua nhãn span, kiểm định split cố định, qid độc lập, rò rỉ sau chuẩn hóa, encoder fast/slow; đồng bộ ownership của encoding.py | `src/qa/{span_alignment,data_utils}.py`, `tests/unit/test_qa_data_unit.py`, `configs/qa_{xlmr,phobert}.yaml`, `docs/phan_cong.md`, `specs/001-vietnamese-qa-rag/{tasks,plan}.md`, `contracts/data-schemas.md`, `.specify/memory/constitution.md` | Đã kiểm thử tự động; chủ sở hữu cần rà soát trước commit |
 
 ### Phần của Trần Trung Hiếu (TV1 — `US2`: Extractive QA & Reader Baseline)
 

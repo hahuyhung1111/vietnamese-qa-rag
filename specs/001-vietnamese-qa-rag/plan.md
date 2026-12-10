@@ -84,6 +84,7 @@ src/
 │   └── reranker.py                 # Cross-encoder reranker (BAAI/bge-reranker-v2-m3)
 ├── qa/                             # [TV2 + TV3, chia lại từ TV1 ngày 2026-12-09]
 │   ├── __init__.py
+│   ├── encoding.py                 # [TV2] Cầu nối tokenizer (fast/slow BPE PhoBERT) & segmenter cho cửa sổ trượt
 │   ├── span_alignment.py           # [TV2] Tự cài ánh xạ offset ký tự <-> từ tách <-> BPE PhoBERT
 │   ├── sliding_window.py           # [TV2] Tự cài cửa sổ trượt (max_len, stride) & gán nhãn
 │   ├── data_utils.py               # [TV2] Chia ViQuAD train theo title (90/10), test = val gốc

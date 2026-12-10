@@ -24,7 +24,7 @@
 - Dense: chạy zero-shot với embedding đa ngôn ngữ có sẵn, sau đó **tự huấn luyện bi-encoder** bằng contrastive loss với in-batch negatives (kiểu DPR) trên ViQuAD train.
 - Thêm reranker cross-encoder (mở rộng).
 - Đánh giá Recall@k, MRR **theo từng miền**. Ablation: kích thước chunk, k, trọng số hybrid.
-- **Extractive QA, phần dữ liệu (nhận từ TV1):** tự cài căn lại vị trí span sau khi tách từ (`src/qa/span_alignment.py`), sliding window cho đoạn dài (`src/qa/sliding_window.py`), nạp và chia ViQuAD train/val/test (`src/qa/data_utils.py`).
+- **Extractive QA, phần dữ liệu (nhận từ TV1):** tự cài căn lại vị trí span sau khi tách từ (`src/qa/span_alignment.py`), sliding window cho đoạn dài (`src/qa/sliding_window.py`), cầu nối tokenizer nhanh/chậm PhoBERT và segmenter (`src/qa/encoding.py`), nạp và chia ViQuAD train/val/test (`src/qa/data_utils.py`), kiểm thử tại `tests/unit/test_qa_data_unit.py`.
 
 ### TV3: Hà Huy Hưng (LLM, LoRA, ảo giác, demo)
 - Chọn LLM mã nguồn mở cỡ 1.5B–7B hỗ trợ tiếng Việt. Thiết kế prompt có trích dẫn nguồn [1], [2] và cho phép từ chối khi không có thông tin.

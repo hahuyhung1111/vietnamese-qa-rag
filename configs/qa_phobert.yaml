@@ -14,6 +14,7 @@ wandb:
   mode: "online"          # "online" | "offline" | "disabled"
 
 data:
+  strict_splits: true                                # nghiệm thu: bắt buộc hai danh sách split cố định
   raw_dir: "data/raw/viquad"                          # scripts/download_data.py --only viquad
   source_name: "taidng/UIT-ViQuAD2.0"
   train_file: "train.jsonl"                           # chia Train/Val nội bộ theo tiêu đề bài viết

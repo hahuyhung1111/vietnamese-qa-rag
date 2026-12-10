@@ -219,7 +219,7 @@ phổ biến, dễ bị MOSS/JPlag đánh dấu.
 
 - Mỗi file `.py` trong `src/` (trừ `__init__.py` rỗng) PHẢI có docstring đầu file chứa dòng
   `Người sở hữu: <tên>`, theo phân công trong `docs/phan_cong.md`:
-  - `src/qa/span_alignment.py`, `sliding_window.py`, `data_utils.py`: Nguyễn Bảo Duy (TV2)
+  - `src/qa/span_alignment.py`, `sliding_window.py`, `data_utils.py`, `encoding.py`: Nguyễn Bảo Duy (TV2)
   - `src/qa/postprocess.py`, `trainer.py`, `reader.py`: Hà Huy Hưng (TV3)
   - `src/retrieval/`: Nguyễn Bảo Duy (TV2)
   - `src/generation/`, `src/demo/`: Hà Huy Hưng (TV3)

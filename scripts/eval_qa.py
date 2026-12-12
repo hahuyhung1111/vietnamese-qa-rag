@@ -173,11 +173,19 @@ def load_test_samples(config: Mapping[str, Any], *, split: str = "test") -> list
     """Câu hỏi ViQuAD kèm đoạn đúng (`qid`, `question`, `context`, `answers`, `is_impossible`).
 
     `split="test"` là `validation` gốc của ViQuAD; `"val"` là Val nội bộ (đọc từ `data/splits/wiki_val_titles.txt`).
-    Điểm nối với bộ nạp và chia tập ViQuAD của T033 (`src/qa/data_utils.py`, Nguyễn Bảo Duy).
+    Dùng bộ nạp và chia tập ViQuAD của T033 (`src/qa/data_utils.py`, Nguyễn Bảo Duy), cùng cách gọi với
+    `scripts/train_qa.py`, nên Val ở đây đúng là Val đã dùng để dò τ_null.
+
+    Raises:
+        ValueError: `split` khác "test"/"val", hoặc danh sách chia tập không khớp dữ liệu.
     """
-    raise NotImplementedError(
-        "load_test_samples cần bộ nạp ViQuAD của T033 (src/qa/data_utils.py); nối vào khi module này có trên main"
-    )
+    if split not in ("test", "val"):
+        raise ValueError(f"split phải là 'test' hoặc 'val', nhận {split!r}")
+    from src.qa import data_utils
+
+    splits = data_utils.load_viquad_splits(config["data"], seed=int(config["experiment"]["seed"]),
+                                           val_ratio=float(config["data"].get("val_ratio", 0.10)), root=ROOT)
+    return splits.test if split == "test" else splits.val
 
 
 def _load_rag_inputs(args: argparse.Namespace, seed: int) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], Any]:

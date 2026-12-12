@@ -29,6 +29,7 @@ model:
   vncorenlp_dir: null         # thư mục VnCoreNLP (null = mặc định)
   max_len: 256                # ≤ 256 vì max_position_embeddings = 258; số token tối đa của một cửa sổ (câu hỏi + đoạn văn)
   stride: 64                 # số token chồng lấp giữa hai cửa sổ liền nhau
+  question_max_len: 64        # số token câu hỏi tối đa trong một cửa sổ; câu dài hơn bị cắt (src/qa/sliding_window.py)
   n_best_size: 20             # số chỉ số start/end điểm cao nhất được xét khi ghép span
   max_answer_len: 40          # độ dài span tối đa (token)
   # Lưới dò ngưỡng no-answer τ_null trên Val nội bộ: trả lời khi Δ = s_null − s_best ≤ τ_null.

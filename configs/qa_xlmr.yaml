@@ -27,6 +27,7 @@ model:
   word_segment: false         # XLM-R dùng SentencePiece trên văn bản gốc, không tách từ
   max_len: 384                # số token tối đa của một cửa sổ (câu hỏi + đoạn văn)
   stride: 128                 # số token chồng lấp giữa hai cửa sổ liền nhau
+  question_max_len: 64        # số token câu hỏi tối đa trong một cửa sổ; câu dài hơn bị cắt (src/qa/sliding_window.py)
   n_best_size: 20             # số chỉ số start/end điểm cao nhất được xét khi ghép span
   max_answer_len: 40          # độ dài span tối đa (token)
   # Lưới dò ngưỡng no-answer τ_null trên Val nội bộ: trả lời khi Δ = s_null − s_best ≤ τ_null.

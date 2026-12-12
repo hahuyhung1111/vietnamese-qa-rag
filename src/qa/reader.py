@@ -85,16 +85,66 @@ def make_span_predictor(
     return predict
 
 
-def _windowing_factory() -> Callable[[Any, Mapping[str, Any]], Featurize]:
-    """Điểm nối với cửa sổ trượt của T032 (`src/qa/sliding_window.py`, Nguyễn Bảo Duy).
+CONTEXT_CACHE_SIZE = 4096
+SEGMENTER_PROBE = "Đại học Quốc gia Hà Nội"
 
-    Trả hàm `(tokenizer, meta) -> featurize`, dùng đúng tách từ (`meta["word_segment"]`, `meta["segmenter"]`) và
-    cửa sổ (`meta["max_len"]`, `meta["stride"]`) của checkpoint.
+
+def check_segmenter(segmenter: Callable[[str], str] | None) -> None:
+    """Kiểm tra bộ tách từ của PhoBERT nối được từ ghép bằng `_` trên một câu mẫu; `None` (XLM-R) thì bỏ qua.
+
+    `segment_vietnamese_words` trả nguyên văn khi thiếu cả `py_vncorenlp` (cần Java) lẫn `underthesea`; khi đó
+    PhoBERT đọc văn bản sai định dạng mà không báo lỗi. Dùng chung lúc huấn luyện (`scripts/train_qa.py`) và lúc
+    suy luận (`_windowing_factory`).
+
+    Raises:
+        RuntimeError: bộ tách từ không tách từ ghép.
     """
-    raise NotImplementedError(
-        "build_span_predictor cần cửa sổ trượt của T032 (src/qa/sliding_window.py); nối vào _windowing_factory "
-        "khi module này có trên main"
-    )
+    if segmenter is None:
+        return
+    if "_" not in segmenter(SEGMENTER_PROBE):
+        raise RuntimeError(
+            "Bộ tách từ không tách từ ghép (thiếu py_vncorenlp + Java và underthesea): PhoBERT cần văn bản đã tách "
+            "từ. Cài `pip install underthesea` hoặc cấu hình VnCoreNLP rồi chạy lại."
+        )
+
+
+def _windowing_factory() -> Callable[[Any, Mapping[str, Any]], Featurize]:
+    """Nối với cửa sổ trượt của T032 (`src/qa/sliding_window.py`, Nguyễn Bảo Duy).
+
+    Trả hàm `(tokenizer, meta) -> featurize`, dùng đúng tách từ (`meta["word_segment"]`, `meta["segmenter"]`,
+    `meta["vncorenlp_dir"]`), cửa sổ (`meta["max_len"]`, `meta["stride"]`) và `meta["question_max_len"]` (mặc định
+    như lúc huấn luyện) của checkpoint, để feature lúc suy luận được dựng giống hệt lúc huấn luyện.
+
+    Lúc suy luận không có nhãn: mẫu được coi như `is_impossible=True` nên mọi cửa sổ có nhãn (0, 0), các trường còn
+    lại đúng lược đồ 6 trường. Đoạn văn đã mã hóa (gồm cả tách từ) được nhớ theo nội dung, tối đa
+    `CONTEXT_CACHE_SIZE` đoạn, vì nhiều câu hỏi ViQuAD dùng chung một đoạn.
+    """
+    from src.qa import encoding
+    from src.qa import sliding_window as sw
+
+    def make_featurize(tokenizer: Any, meta: Mapping[str, Any]) -> Featurize:
+        encoder = encoding.make_encoder(tokenizer)
+        layout = encoding.layout_from_tokenizer(tokenizer)
+        segmenter = encoding.make_segmenter(bool(meta["word_segment"]), meta.get("segmenter") or "auto",
+                                            meta.get("vncorenlp_dir"))
+        check_segmenter(segmenter)
+        max_len, stride = int(meta["max_len"]), int(meta["stride"])
+        question_max_len = int(meta.get("question_max_len") or sw.DEFAULT_QUESTION_MAX_LEN)
+        cache: dict[str, sw.EncodedContext] = {}
+
+        def featurize(question: str, context: str, example_id: str) -> list[dict[str, Any]]:
+            if context not in cache:
+                if len(cache) >= CONTEXT_CACHE_SIZE:
+                    cache.clear()
+                cache[context] = sw.encode_context(context, encoder, segmenter)
+            sample = {"qid": example_id, "question": question, "context": context,
+                      "answers": [], "answer_starts": [], "is_impossible": True}
+            return sw.build_features(sample, encoder, layout, max_len=max_len, stride=stride, segmenter=segmenter,
+                                     question_max_len=question_max_len, encoded_context=cache[context])
+
+        return featurize
+
+    return make_featurize
 
 
 def build_span_predictor(

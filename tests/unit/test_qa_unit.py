@@ -742,3 +742,133 @@ def test_from_pretrained_missing_or_incomplete_meta(rd, tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="null_threshold"):
         rd.ExtractiveReader.from_pretrained(ckpt)
     assert build.calls == []
+
+
+# =============================================================== reader dựng từ checkpoint: cửa sổ trượt (T038)
+# `_windowing_factory` nối reader với cửa sổ trượt của T032: từ tokenizer và `qa_meta.json` dựng hàm
+# `featurize(question, context, example_id)` cho bước suy luận. Bộ mã hóa giả: mỗi từ là một token.
+import re  # noqa: E402
+
+LONG_TEXT = " ".join(f"từ{i}" for i in range(20))
+
+
+class _FastWhitespaceTokenizer:
+    """Tokenizer "nhanh" giả: mỗi từ cách nhau bằng khoảng trắng là một token, có offset ký tự."""
+
+    is_fast = True
+    cls_token_id = 0
+    sep_token_id = 2
+
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    def __call__(self, text, add_special_tokens=False, return_offsets_mapping=True):
+        self.texts.append(text)
+        matches = list(re.finditer(r"\S+", text))
+        return {"input_ids": [1000 + i for i in range(len(matches))],
+                "offset_mapping": [(m.start(), m.end()) for m in matches]}
+
+
+def _inference_meta(**overrides) -> dict[str, Any]:
+    return {"model_name": "m", "word_segment": False, "segmenter": None, "max_len": 12, "stride": 2,
+            "n_best_size": 20, "max_answer_len": 40, "null_threshold": 0.0, **overrides}
+
+
+def test_windowing_factory_builds_inference_windows_from_meta(rd):
+    from src.qa.sliding_window import FEATURE_KEYS
+
+    featurize = rd._windowing_factory()(_FastWhitespaceTokenizer(), _inference_meta())
+    features = featurize("câu hỏi mẫu", LONG_TEXT, "7")
+    # sức chứa = 12 − 3 token câu hỏi − 4 token đặc biệt = 5; bước 5 − 2 = 3 → cửa sổ bắt đầu ở 0, 3, ..., 15
+    assert len(features) == 6
+    for f in features:
+        assert set(FEATURE_KEYS) <= set(f)
+        assert f["example_id"] == "7" and len(f["input_ids"]) <= 12
+        assert (f["start_positions"], f["end_positions"]) == (0, 0)      # suy luận: không có nhãn
+        spans = [LONG_TEXT[a:b] for a, b in (o for o in f["offset_mapping"] if o is not None)]
+        assert spans and all(re.fullmatch(r"từ\d+", s) for s in spans)
+    assert features[0]["offset_mapping"][:6] == [None] * 6               # <s> + 3 token câu hỏi + </s></s>
+
+
+def test_windowing_factory_respects_question_max_len_and_window_override(rd):
+    make = rd._windowing_factory()
+    short_q = make(_FastWhitespaceTokenizer(), _inference_meta(question_max_len=1))("a b c d e", LONG_TEXT, "0")
+    assert short_q[0]["offset_mapping"][:4] == [None] * 4 and short_q[0]["offset_mapping"][4] is not None
+    wide = make(_FastWhitespaceTokenizer(), _inference_meta(max_len=40, stride=4))("câu hỏi", LONG_TEXT, "0")
+    assert len(wide) == 1
+
+
+def test_windowing_factory_uses_segmenter_from_meta_and_maps_back_to_raw(rd, monkeypatch):
+    from src.qa import encoding
+
+    calls: list[tuple] = []
+
+    def fake_make_segmenter(word_segment, backend="auto", vncorenlp_dir=None):
+        calls.append((word_segment, backend, vncorenlp_dir))
+        return (lambda text: text.replace("Hà Nội", "Hà_Nội")) if word_segment else None
+
+    monkeypatch.setattr(encoding, "make_segmenter", fake_make_segmenter)
+    meta = _inference_meta(word_segment=True, segmenter="underthesea", vncorenlp_dir="/vncorenlp", max_len=32)
+    featurize = rd._windowing_factory()(_FastWhitespaceTokenizer(), meta)
+    context = "Thủ đô là Hà Nội ."
+    (feature,) = featurize("Thủ đô ở đâu ?", context, "0")
+    assert calls == [(True, "underthesea", "/vncorenlp")]
+    spans = [context[a:b] for a, b in (o for o in feature["offset_mapping"] if o is not None)]
+    assert "Hà Nội" in spans                         # token "Hà_Nội" ánh xạ về chuỗi gốc chưa tách từ
+
+
+def test_windowing_factory_encodes_each_context_once(rd):
+    tokenizer = _FastWhitespaceTokenizer()
+    featurize = rd._windowing_factory()(tokenizer, _inference_meta())
+    featurize("câu một", LONG_TEXT, "0")
+    featurize("câu hai", LONG_TEXT, "0")
+    assert tokenizer.texts.count(LONG_TEXT) == 1     # nhiều câu hỏi cùng đoạn văn: mã hóa đoạn một lần
+
+
+def test_span_predictor_from_factory_returns_raw_text_span(rd):
+    featurize = rd._windowing_factory()(_FastWhitespaceTokenizer(), _inference_meta(max_len=32))
+    context = "Thủ đô của Việt Nam là Hà Nội ."
+
+    def predict_logits(features):
+        width = max(len(f["input_ids"]) for f in features)
+        start, end = np.zeros((len(features), width)), np.zeros((len(features), width))
+        for row, f in enumerate(features):
+            for i, off in enumerate(f["offset_mapping"]):
+                word = context[off[0]:off[1]] if off else None
+                start[row, i] = 6.0 if word == "Hà" else 0.0
+                end[row, i] = 6.0 if word == "Nội" else 0.0
+        return start, end
+
+    predictor = rd.make_span_predictor(featurize, predict_logits, n_best_size=20, max_answer_len=40)
+    (out,) = predictor("Thủ đô của Việt Nam là gì ?", [context])
+    assert out["text"] == "Hà Nội" and out["delta"] == pytest.approx(-12.0)
+
+
+def test_training_config_reads_question_max_len_and_vncorenlp_dir(tr):
+    raw = load_config(ROOT / "configs" / "qa_phobert.yaml")
+    cfg = tr.QATrainingConfig.from_config(raw)
+    assert cfg.question_max_len == raw["model"]["question_max_len"]
+    assert cfg.vncorenlp_dir == raw["model"]["vncorenlp_dir"]
+    raw["model"].pop("question_max_len")
+    assert tr.QATrainingConfig.from_config(raw).question_max_len == 64
+
+
+def test_saved_meta_keeps_inference_window_settings(tr, tmp_path):
+    model = _tiny_model()
+    train = _toy_data(16, seed=1, prefix="tr")
+    val = _toy_data(8, seed=2, prefix="va")
+    cfg = _toy_config(tmp_path, num_train_epochs=1)
+    cfg["model"]["question_max_len"] = 48
+    tr.train_extractive_qa(cfg, train_features=train[0], val_features=val[0], val_contexts=val[1],
+                           val_samples=val[2], model=model, tokenizer=_FakeTokenizer())
+    meta = tr.load_qa_meta(tmp_path / "ckpt")
+    assert meta["question_max_len"] == 48 and "vncorenlp_dir" in meta and "segmenter" in meta
+
+
+def test_windowing_factory_rejects_noop_segmenter_for_segmented_checkpoint(rd, monkeypatch):
+    from src.qa import encoding
+
+    monkeypatch.setattr(encoding, "make_segmenter", lambda word_segment, backend="auto", vncorenlp_dir=None:
+                        (lambda text: text))
+    with pytest.raises(RuntimeError, match="tách từ"):
+        rd._windowing_factory()(_FastWhitespaceTokenizer(), _inference_meta(word_segment=True))

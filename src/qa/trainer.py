@@ -93,6 +93,8 @@ class QATrainingConfig:
     eval_steps: int
     metric_for_best_model: str
     checkpoint_dir: Path
+    question_max_len: int = 64
+    vncorenlp_dir: str | None = None
 
     @classmethod
     def from_config(cls, config: Mapping[str, Any]) -> QATrainingConfig:
@@ -133,6 +135,8 @@ class QATrainingConfig:
             eval_steps=_positive_int(training["eval_steps"], "training.eval_steps"),
             metric_for_best_model=metric,
             checkpoint_dir=Path(config["reader"]["checkpoint_dir"]),
+            question_max_len=_positive_int(model.get("question_max_len", 64), "model.question_max_len"),
+            vncorenlp_dir=model.get("vncorenlp_dir"),
         )
 
 
@@ -407,6 +411,8 @@ def train_extractive_qa(
                     "model_name": cfg.model_name,
                     "word_segment": cfg.word_segment,
                     "segmenter": cfg.segmenter,
+                    "vncorenlp_dir": cfg.vncorenlp_dir,
+                    "question_max_len": cfg.question_max_len,
                     "max_len": cfg.max_len,
                     "stride": cfg.stride,
                     "n_best_size": cfg.n_best_size,

@@ -291,3 +291,53 @@ def test_checkpoint_dir_option_needs_single_config(eq, tmp_path):
 def test_tau_sweep_rows_are_finite(eq):
     for row in eq.threshold_sweep(_raw(), SAMPLES, [-1.0, 0.0]):
         assert all(math.isfinite(row[key]) for key in ("tau", "em", "f1", "has_ans_f1", "no_ans_f1"))
+
+
+# ---------------------------------------------------------------- nạp ViQuAD qua bộ nạp của T033
+def _viquad_row(qid: str, title: str, impossible: bool = False) -> dict[str, Any]:
+    context = f"Bài {title} nói về Hà Nội."
+    answers = {"text": [], "answer_start": []} if impossible else {"text": ["Hà Nội"], "answer_start": [context.index("Hà Nội")]}
+    return {"id": qid, "title": title, "context": context, "question": f"Câu {qid}?", "answers": answers,
+            "is_impossible": impossible}
+
+
+def _viquad_config(tmp_path: Path) -> dict[str, Any]:
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    train = [_viquad_row(f"tr{t}{j}", f"Bài {t}") for t in range(5) for j in range(2)]
+    test = [_viquad_row("te1", "Bài test"), _viquad_row("te2", "Bài test", impossible=True)]
+    for name, rows in (("train.jsonl", train), ("validation.jsonl", test)):
+        (raw / name).write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+    titles = tmp_path / "val_titles.txt"
+    titles.write_text("Bài 3\n", encoding="utf-8")
+    config = load_config(PHOBERT_CONFIG)
+    config["data"] = {"strict_splits": False, "raw_dir": str(raw), "train_file": "train.jsonl",
+                      "test_file": "validation.jsonl", "wiki_val_titles_path": str(titles)}
+    return config
+
+
+def test_load_test_samples_returns_original_validation_as_test(eq, tmp_path):
+    samples = eq.load_test_samples(_viquad_config(tmp_path), split="test")
+    assert [s["qid"] for s in samples] == ["te1", "te2"]
+    assert samples[0]["context"].startswith("Bài Bài test") and samples[0]["answers"] == ["Hà Nội"]
+    assert samples[1]["is_impossible"] is True and samples[1]["answers"] == []
+
+
+def test_load_test_samples_val_reads_fixed_title_list(eq, tmp_path):
+    samples = eq.load_test_samples(_viquad_config(tmp_path), split="val")
+    assert {s["title"] for s in samples} == {"Bài 3"} and len(samples) == 2
+
+
+def test_load_test_samples_rejects_unknown_split(eq, tmp_path):
+    with pytest.raises(ValueError, match="split"):
+        eq.load_test_samples(_viquad_config(tmp_path), split="train")
+
+
+@pytest.mark.skipif(not (ROOT / "data" / "raw" / "viquad" / "validation.jsonl").is_file()
+                    or not (ROOT / "data" / "splits" / "wiki_test_qids.txt").is_file(),
+                    reason="cần dữ liệu ViQuAD thật (scripts/download_data.py --only viquad)")
+def test_load_test_samples_on_real_viquad_matches_fixed_test_list(eq):
+    samples = eq.load_test_samples(load_config(PHOBERT_CONFIG), split="test")
+    qids = (ROOT / "data" / "splits" / "wiki_test_qids.txt").read_text(encoding="utf-8").split()
+    assert {s["qid"] for s in samples} == set(qids)
+    assert all(s["context"] and (s["is_impossible"] or s["answers"]) for s in samples)

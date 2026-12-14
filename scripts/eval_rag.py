@@ -11,14 +11,16 @@ Chạy từ thư mục gốc repo:
     python scripts/eval_rag.py
     python scripts/eval_rag.py --systems zero_shot qlora --k 5 --limit 300      # chạy thử ít câu
 
-Thời gian GPU (T4, đo ở notebook 02 với k=3): zero-shot khoảng 6 giây/câu, QLoRA khoảng 2,6 giây/câu, tức khoảng 8 giây
-mỗi câu mỗi mức k cho hai hệ thống. Toàn tập test (4.578 câu) ở một mức k mất khoảng 10 giờ, sát giới hạn 12 giờ của
-một phiên Kaggle, nên tách hai lần chạy, mỗi lần một phiên (notebooks/04_eval_rag.ipynb):
+Thời gian GPU (T4, đo ở k=5): zero-shot 12,4 giây/câu, QLoRA 6,4 giây/câu. Một phiên Kaggle tối đa 12 giờ nên tách
+nhiều lần chạy, mỗi lần một phiên (notebooks/04_eval_rag.ipynb):
 
-    # bảng chính + 100 mẫu chấm tay: 500 câu mỗi miền, khoảng 2,5 giờ
+    # bảng chính + 100 mẫu chấm tay: 500 câu mỗi miền, khoảng 5-6 giờ
     python scripts/eval_rag.py --systems zero_shot qlora --k 5 --limit 500
-    # khảo sát k trên 300 câu mỗi miền, không chốt mẫu chấm tay: khoảng 5 giờ
-    python scripts/eval_rag.py --systems zero_shot qlora --k 1 3 5 10 --limit 300 --no-nli --override eval.output_dir=outputs/eval_rag_ksweep audit_sample_size=0
+    # khảo sát k trên 300 câu mỗi miền, không chốt mẫu chấm tay, mỗi hệ thống một phiên; lấy lại các câu k=5 ở bảng chính
+    python scripts/eval_rag.py --systems qlora --k 1 3 5 10 --limit 300 --no-nli --reuse-predictions outputs/eval_rag --override eval.output_dir=outputs/eval_rag_ksweep_qlora audit_sample_size=0
+
+    # Chạy tiếp một lần chạy hỏng giữa chừng: các câu đã có trong partial_*.jsonl không phải chạy lại
+    python scripts/eval_rag.py <các tham số cũ> --reuse-predictions <thư mục kết quả của lần hỏng>
 
     # Tính lại chỉ số từ predictions đã lưu (sau khi sửa cách chấm), không chạy lại mô hình, không cần GPU
     python scripts/eval_rag.py --resummarize outputs/eval_rag
@@ -32,7 +34,9 @@ Luồng:
    Bộ truy hồi dựng theo `configs/retrieval.yaml` của US1 (`src/demo/retrievers.py`, dùng chung với demo); chỉ mục
    BM25/FAISS được lưu và dùng lại ở các lần chạy sau (khảo sát k, chạy extractive sau T038) nên mọi lần chạy truy
    hồi trên cùng một chỉ mục.
-3. Mỗi hệ thống nạp một lần, chạy hết các mức k, rồi giải phóng GPU trước khi nạp hệ thống sau.
+   Truy hồi xong thì mô hình truy hồi được giải phóng khỏi GPU trước khi nạp bộ trả lời.
+3. Mỗi hệ thống nạp một lần, chạy hết các mức k (k lớn nhất trước), rồi giải phóng GPU trước khi nạp hệ thống sau. Từng
+   câu được ghi ngay vào `partial_<system>_k<k>.jsonl`; chạy xong thì thay bằng tệp predictions đầy đủ ở bước 5.
    `latency_sec` = thời gian truy hồi + thời gian trả lời của câu đó.
 4. Chấm bằng `src/evaluation/hallucination_metrics.py` theo từng k; độ trung thực NLI và 100 mẫu chấm tay chỉ ở k chính
    (`retrieval_k`). Thêm tỉ lệ có đoạn đúng trong ngữ cảnh (`gold_in_context`) để tách lỗi truy hồi khỏi lỗi trả lời.
@@ -47,6 +51,7 @@ import csv
 import gc
 import json
 import math
+import os
 import random
 import sys
 import time
@@ -152,9 +157,8 @@ def _answer(reader: Any, question: str, contexts: list[dict[str, Any]]) -> tuple
     return result, str(result.get("answer", ""))
 
 
-def release_reader(reader: Any) -> None:
-    """Giải phóng bộ nhớ GPU của bộ trả lời trước khi nạp hệ thống sau."""
-    del reader
+def free_gpu_memory() -> None:
+    """Thu hồi bộ nhớ GPU của các mô hình không còn ai tham chiếu (nơi gọi phải tự bỏ tham chiếu trước)."""
     gc.collect()
     try:
         import torch
@@ -165,6 +169,81 @@ def release_reader(reader: Any) -> None:
         pass
 
 
+def retrieve_all(
+    samples: Sequence[Mapping[str, Any]], retriever: Any, k_max: int, clock: Callable[[], float] = time.perf_counter
+) -> dict[str, tuple[list[str], float]]:
+    """Truy hồi một lần mỗi câu ở `k_max`: `qid -> (chunk_id theo thứ hạng, giây truy hồi)`."""
+    retrieved: dict[str, tuple[list[str], float]] = {}
+    for s in samples:
+        start = clock()
+        candidates = validate_retrieval_candidates(s["question"], retriever.retrieve(s["question"], k_max), k=k_max)
+        retrieved[s["qid"]] = ([cid for cid, _ in candidates], clock() - start)
+    return retrieved
+
+
+def load_reusable_rows(dirs: Sequence[str | Path]) -> dict[tuple[str, int, str], dict[str, Any]]:
+    """Kết quả đã có trong các thư mục `eval.output_dir` cũ: `(hệ thống, k, qid) -> dòng predictions`.
+
+    Đọc cả `predictions_*.jsonl` (lần chạy xong) và `partial_*.jsonl` (lần chạy hỏng giữa chừng); thư mục đứng trước
+    được ưu tiên. Dòng cuối ghi dở của tệp `partial_` được bỏ qua.
+    """
+    reusable: dict[tuple[str, int, str], dict[str, Any]] = {}
+    for d in map(Path, dirs):
+        if not d.is_dir():
+            raise FileNotFoundError(f"Không có thư mục kết quả cũ: {d}")
+        files = [*sorted(d.glob("predictions_*.jsonl")), *sorted(d.glob("partial_*.jsonl"))]
+        if not files:
+            raise FileNotFoundError(f"Không có predictions_*.jsonl hay partial_*.jsonl trong {d}")
+        for path in files:
+            lines = [line for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
+            for i, line in enumerate(lines):
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    if path.name.startswith("partial_") and i == len(lines) - 1:
+                        break
+                    raise
+                reusable.setdefault((row["system"], int(row["k"]), row["qid"]), row)
+    return reusable
+
+
+def find_reusable(
+    reuse: Mapping[tuple[str, int, str], Mapping[str, Any]] | None,
+    system: str,
+    k: int,
+    sample: Mapping[str, Any],
+    retrieved: Mapping[str, tuple[list[str], float]],
+) -> Mapping[str, Any] | None:
+    """Dòng kết quả cũ của câu này nếu cùng câu hỏi và cùng ngữ cảnh đúng thứ tự, nếu không thì `None`."""
+    old = (reuse or {}).get((system, k, sample["qid"]))
+    if old is None or old["question"] != sample["question"]:
+        return None
+    return old if old["context_ids"] == retrieved[sample["qid"]][0][:k] else None
+
+
+def _build_row(
+    s: Mapping[str, Any], system: str, k: int, contexts: list[Mapping[str, Any]], result: Mapping[str, Any], raw: str,
+    retrieval_sec: float, answer_sec: float,
+) -> dict[str, Any]:
+    out = validate_grounded_answer(result, contexts)
+    return {
+        "qid": s["qid"], "domain": s["domain"], "is_impossible": s["is_impossible"],
+        "question": s["question"], "answers": list(s["answers"]), "positive_ids": list(s["positive_ids"]),
+        "system": system, "k": k, "contexts": contexts, "context_ids": [c["id"] for c in contexts],
+        "predicted_answer": out["answer"], "cited_ids": out["cited_ids"], "raw_output": raw,
+        "retrieval_sec": retrieval_sec, "answer_sec": answer_sec, "latency_sec": retrieval_sec + answer_sec,
+    }
+
+
+def _prediction_record(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Dòng ghi ra tệp: bỏ văn bản đoạn (dựng lại được từ `context_ids`)."""
+    return {key: v for key, v in row.items() if key != "contexts"}
+
+
+def _jsonl_line(row: Mapping[str, Any]) -> str:
+    return json.dumps(_prediction_record(row), ensure_ascii=False) + "\n"
+
+
 def run_evaluation(
     samples: Sequence[Mapping[str, Any]],
     corpus: Mapping[str, Mapping[str, Any]],
@@ -173,10 +252,24 @@ def run_evaluation(
     systems: Sequence[str],
     k_values: Sequence[int],
     reader_factory: Callable[[str], Any],
-    release: Callable[[Any], None] = release_reader,
+    release: Callable[[Any], None] | None = None,
     clock: Callable[[], float] = time.perf_counter,
+    retrieved: Mapping[str, tuple[list[str], float]] | None = None,
+    reuse: Mapping[tuple[str, int, str], Mapping[str, Any]] | None = None,
+    save_dir: str | Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Chạy mọi hệ thống ở mọi mức k; trả về một dòng cho mỗi (hệ thống, k, câu hỏi)."""
+    """Chạy mọi hệ thống ở mọi mức k; trả về một dòng cho mỗi (hệ thống, k, câu hỏi).
+
+    Args:
+        retrieved: kết quả `retrieve_all` có sẵn (khi đó `retriever` là `None`), để nơi gọi giải phóng mô hình truy hồi
+            khỏi GPU trước khi nạp bộ trả lời.
+        reuse: kết quả cũ từ `load_reusable_rows`. Một dòng chỉ được dùng lại khi cùng câu hỏi và cùng các đoạn ngữ
+            cảnh theo đúng thứ tự; câu còn lại chạy mới.
+        save_dir: nếu có, ghi từng câu ngay khi trả lời xong vào `partial_<hệ thống>_k<k>.jsonl`, để lần chạy hỏng
+            giữa chừng không mất các câu đã xong.
+
+    k lớn nhất chạy trước: prompt dài nhất tốn VRAM nhất, nên nếu thiếu VRAM thì biết ngay từ đầu.
+    """
     bad = [s for s in systems if s not in SYSTEMS]
     if bad or not systems:
         raise ValueError(f"systems phải là tập con khác rỗng của {SYSTEMS}, nhận {list(systems)}")
@@ -185,31 +278,52 @@ def run_evaluation(
     ks = sorted({int(k) for k in k_values})
     k_max = ks[-1]
 
-    retrieved: dict[str, tuple[list[str], float]] = {}
-    for s in samples:
-        start = clock()
-        candidates = validate_retrieval_candidates(s["question"], retriever.retrieve(s["question"], k_max), k=k_max)
-        retrieved[s["qid"]] = ([cid for cid, _ in candidates], clock() - start)
+    if retrieved is None:
+        retrieved = retrieve_all(samples, retriever, k_max, clock)
 
     rows: list[dict[str, Any]] = []
     for system in systems:
-        reader = reader_factory(system)
-        for k in ks:
+        reader = None  # nạp khi gặp câu đầu tiên phải trả lời mới
+        for k in reversed(ks):
+            started = time.perf_counter()
+            contexts = {s["qid"]: [corpus[cid] for cid in retrieved[s["qid"]][0][:k]]  # dùng chung đoạn của kho
+                        for s in samples}
+            done: dict[str, dict[str, Any]] = {}
             for s in samples:
-                ids, retrieval_sec = retrieved[s["qid"]]
-                contexts = [corpus[cid] for cid in ids[:k]]  # dùng chung đoạn của kho, không chép (đỡ RAM)
-                start = clock()
-                result, raw = _answer(reader, s["question"], contexts)
-                answer_sec = clock() - start
-                out = validate_grounded_answer(result, contexts)
-                rows.append({
-                    "qid": s["qid"], "domain": s["domain"], "is_impossible": s["is_impossible"],
-                    "question": s["question"], "answers": list(s["answers"]), "positive_ids": list(s["positive_ids"]),
-                    "system": system, "k": k, "contexts": contexts, "context_ids": [c["id"] for c in contexts],
-                    "predicted_answer": out["answer"], "cited_ids": out["cited_ids"], "raw_output": raw,
-                    "retrieval_sec": retrieval_sec, "answer_sec": answer_sec, "latency_sec": retrieval_sec + answer_sec,
-                })
-        release(reader)
+                old = find_reusable(reuse, system, k, s, retrieved)
+                if old is not None:
+                    done[s["qid"]] = _build_row(
+                        s, system, k, contexts[s["qid"]], {"answer": old["predicted_answer"], "cited_ids": old["cited_ids"]},
+                        old["raw_output"], old["retrieval_sec"], old["answer_sec"])
+            n_reused = len(done)
+
+            target = os.devnull
+            if save_dir is not None:
+                Path(save_dir).mkdir(parents=True, exist_ok=True)
+                target = Path(save_dir) / f"partial_{system}_k{k}.jsonl"
+            with open(target, "w", encoding="utf-8") as partial:
+                # Ghi lại câu dùng lại trước: `target` có thể chính là tệp vừa đọc.
+                partial.writelines(_jsonl_line(row) for row in done.values())
+                partial.flush()
+                for s in samples:
+                    if s["qid"] in done:
+                        continue
+                    if reader is None:
+                        reader = reader_factory(system)
+                    start = clock()
+                    result, raw = _answer(reader, s["question"], contexts[s["qid"]])
+                    answer_sec = clock() - start
+                    row = _build_row(s, system, k, contexts[s["qid"]], result, raw, retrieved[s["qid"]][1], answer_sec)
+                    done[s["qid"]] = row
+                    partial.write(_jsonl_line(row))
+                    partial.flush()
+            rows.extend(done[s["qid"]] for s in samples)
+            print(f"[eval_rag] {system} k={k}: {len(samples)} câu, dùng lại {n_reused}, "
+                  f"{(time.perf_counter() - started) / 60:.1f} phút", flush=True)
+        if reader is not None and release is not None:
+            release(reader)
+        reader = None  # bỏ tham chiếu cuối cùng, nếu không mô hình cũ còn nằm trên GPU khi nạp hệ thống sau
+        free_gpu_memory()
     return rows
 
 
@@ -306,8 +420,8 @@ def write_outputs(
     for system in dict.fromkeys(r["system"] for r in rows):
         for k in sorted({r["k"] for r in rows if r["system"] == system}):
             save_jsonl(out / f"predictions_{system}_k{k}.jsonl",
-                       [{key: v for key, v in r.items() if key != "contexts"}
-                        for r in rows if r["system"] == system and r["k"] == k])
+                       [_prediction_record(r) for r in rows if r["system"] == system and r["k"] == k])
+            (out / f"partial_{system}_k{k}.jsonl").unlink(missing_ok=True)  # đã có bản đầy đủ
 
     payload = {**(extra or {}), "metrics": dict(summary), "warnings": list(warnings)}
     (out / "summary.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -416,6 +530,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--limit", type=int, help="Số câu tối đa mỗi miền (chọn có seed)")
     parser.add_argument("--retriever", choices=RETRIEVER_MODES, help="Mặc định eval.retriever_mode")
     parser.add_argument("--no-nli", action="store_true", help="Bỏ qua độ trung thực NLI")
+    parser.add_argument("--reuse-predictions", nargs="+", metavar="DIR", default=[],
+                        help="Thư mục kết quả cũ: câu nào đã có (cùng hệ thống, k, câu hỏi và ngữ cảnh) thì không chạy lại")
     parser.add_argument("--resummarize", metavar="DIR",
                         help="Chỉ tính lại chỉ số từ predictions_*.jsonl đã lưu trong DIR (không chạy mô hình)")
     return parser.parse_args(argv)
@@ -430,6 +546,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         payload = resummarize(out, latency_target_sec=float(ev["latency_target_sec"]))
         print(f"[eval_rag] đã tính lại {len(payload['metrics'])} chỉ số từ predictions trong {out}")
         return 0
+    reuse = load_reusable_rows([_resolve(d) for d in args.reuse_predictions])  # sai đường dẫn thì dừng ngay
     seed = int(config["experiment"]["seed"])
     set_seed(seed)
     out_dir = _resolve(ev["output_dir"])
@@ -468,7 +585,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"[eval_rag] {len(samples)} câu, hệ thống {systems}, k = {k_values} (k chính {main_k}), truy hồi '{mode}'"
           f"{' (giả lập)' if args.mock else ''}")
 
-    rows = run_evaluation(samples, corpus, retriever, systems=systems, k_values=k_values, reader_factory=reader_factory)
+    retrieved = retrieve_all(samples, retriever, k_values[-1])
+    del retriever  # bge-m3 (và reranker) rời GPU trước khi nạp Qwen
+    free_gpu_memory()
+    rows = run_evaluation(samples, corpus, None, systems=systems, k_values=k_values, reader_factory=reader_factory,
+                          retrieved=retrieved, reuse=reuse, save_dir=out_dir)
+    reused = {f"{system}/k{k}": n for system in systems for k in k_values
+              if (n := sum(find_reusable(reuse, system, k, s, retrieved) is not None for s in samples))}
     summary, audit, more = summarize(
         rows, samples, k_values=k_values, main_k=main_k, latency_target_sec=float(ev["latency_target_sec"]),
         nli_scorer=nli_scorer, audit_sample_size=int(config["audit_sample_size"]),
@@ -477,7 +600,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     warnings += more
     write_outputs(out_dir, rows, summary, audit, warnings, **audit_paths,
                   extra={"mock": bool(args.mock), "retriever_mode": mode, "systems": systems, "k_values": k_values,
-                         "main_k": main_k, "n_questions": len(samples), "qa_metrics_source": hm.QA_METRICS_SOURCE})
+                         "main_k": main_k, "n_questions": len(samples), "qa_metrics_source": hm.QA_METRICS_SOURCE,
+                         **({"reused": reused} if reused else {})})
 
     if not args.mock:
         run = init_wandb(config, run_name=f"rag-eval-{mode}-k{main_k}", tags=["eval-rag", mode, *systems])

@@ -44,6 +44,8 @@ class RAGGenerator:
         gen = config["generation"]
         self.max_new_tokens = int(gen["max_new_tokens"])
         self.do_sample = bool(gen["do_sample"])
+        self.prefill_full_max_tokens = int(gen["prefill_full_max_tokens"])
+        self.prefill_chunk_tokens = int(gen["prefill_chunk_tokens"])
         self.empty_question_message = str(gen["empty_question_message"])
         self.use_lora_adapter = use_lora_adapter
 
@@ -88,6 +90,10 @@ class RAGGenerator:
             # generation_config của Qwen có sẵn temperature/top_p/top_k cho chế độ lấy mẫu; tắt để greedy thật
             # và tránh cảnh báo "các tham số này bị bỏ qua".
             generate_kwargs.update(temperature=None, top_p=None, top_k=None)
+        if inputs["input_ids"].shape[1] > self.prefill_full_max_tokens:
+            # Nạp cả prompt một lần cần ma trận attention L x L mỗi head: k = 10 (khoảng 4.500-7.400 token) hết VRAM
+            # trên T4. Nạp từng phần c token vào KV cache chỉ cần c x L; không bỏ token nào của prompt.
+            generate_kwargs["prefill_chunk_size"] = self.prefill_chunk_tokens
         with torch.no_grad():
             output = self.model.generate(**inputs, **generate_kwargs)
         new_tokens = output[0, inputs["input_ids"].shape[1]:]

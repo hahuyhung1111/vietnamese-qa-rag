@@ -417,3 +417,123 @@ def test_reader_factory_missing_extractive_checkpoint_fails_clearly(tmp_path):
     cfg = load_config(CONFIG, [f"extractive.checkpoint_dir={tmp_path / 'khong_co'}"])
     with pytest.raises(FileNotFoundError, match="qa_meta.json"):
         er.make_reader_factory(cfg)("extractive")
+
+
+# ---------------------------------------------------------------- bộ nhớ GPU, lưu dần và dùng lại predictions
+class _Counting(MockGenerativeReader):
+    """Đếm số câu thật sự phải trả lời; `fail_after` mô phỏng phiên Kaggle hỏng giữa chừng (hết VRAM)."""
+
+    def __init__(self, calls, fail_after=None):
+        super().__init__()
+        self.calls, self.fail_after = calls, fail_after
+
+    def answer(self, question, contexts):
+        if self.fail_after is not None and len(self.calls) >= self.fail_after:
+            raise RuntimeError("CUDA out of memory")
+        self.calls.append((question, len(contexts)))
+        return super().answer(question, contexts)
+
+
+def _evaluate(calls, *, fail_after=None, **kw):
+    corpus = load_mock_corpus()
+    return er.run_evaluation(_mock_samples(), corpus, MockRetriever(corpus), systems=["zero_shot"], k_values=[1, 3],
+                             reader_factory=lambda s: _Counting(calls, fail_after), clock=_clock(), **kw)
+
+
+def test_largest_k_runs_first():
+    # k lớn nhất tốn VRAM nhất: chạy trước để nếu hỏng thì hỏng ngay, không phải sau nhiều giờ.
+    rows = _run(systems=["zero_shot"], k_values=[1, 3, 5])
+    assert list(dict.fromkeys(r["k"] for r in rows)) == [5, 3, 1]
+
+
+def test_previous_reader_is_freed_before_loading_the_next():
+    import weakref
+
+    refs, alive_when_loading = [], []
+
+    def factory(system):
+        alive_when_loading.append([r() is not None for r in refs])
+        reader = _mock_readers()[system]()
+        refs.append(weakref.ref(reader))
+        return reader
+
+    corpus = load_mock_corpus()
+    er.run_evaluation(_mock_samples(), corpus, MockRetriever(corpus), systems=["zero_shot", "qlora"], k_values=[1],
+                      reader_factory=factory, clock=_clock())
+    assert alive_when_loading == [[], [False]]
+
+
+def test_cli_frees_retriever_before_loading_reader(tmp_path, monkeypatch):
+    import weakref
+
+    refs, alive = [], []
+    original = er._mock_components
+
+    def components():
+        corpus, samples, retriever, factory = original()
+        refs.append(weakref.ref(retriever))
+
+        def checked(system):
+            alive.append(refs[0]() is not None)
+            return factory(system)
+
+        return corpus, samples, retriever, checked
+
+    monkeypatch.setattr(er, "_mock_components", components)
+    assert er.main(["--mock", "--systems", "zero_shot", "--k", "1", "--override", f"eval.output_dir={tmp_path}"]) == 0
+    assert alive == [False]
+
+
+def test_rows_are_saved_as_they_are_produced_and_resumed_after_a_crash(tmp_path):
+    n = len(_mock_samples())
+    done = []
+    with pytest.raises(RuntimeError, match="out of memory"):
+        _evaluate(done, fail_after=n + 2, save_dir=tmp_path)        # xong k=3, hỏng ở câu thứ 3 của k=1
+    assert len(load_jsonl(tmp_path / "partial_zero_shot_k3.jsonl")) == n
+    assert len(load_jsonl(tmp_path / "partial_zero_shot_k1.jsonl")) == 2
+
+    # Dòng cuối ghi dở khi tiến trình bị ngắt thì bỏ qua, câu đó chạy lại.
+    with (tmp_path / "partial_zero_shot_k1.jsonl").open("a", encoding="utf-8") as f:
+        f.write('{"qid": "ghi do')
+    resumed = []
+    rows = _evaluate(resumed, save_dir=tmp_path, reuse=er.load_reusable_rows([tmp_path]))
+    assert len(resumed) == n - 2
+    strip = lambda rs: [{k: v for k, v in r.items() if not k.endswith("_sec")} for r in rs]  # noqa: E731
+    assert strip(rows) == strip(_evaluate([]))                      # giống hệt một lần chạy trọn vẹn, đúng thứ tự
+    assert len(load_jsonl(tmp_path / "partial_zero_shot_k1.jsonl")) == n
+
+
+def test_reuse_only_rows_with_same_question_and_contexts(tmp_path):
+    samples = _mock_samples()
+    rows = _evaluate([])
+    er.write_outputs(tmp_path, rows, {}, [], [], audit_jsonl=tmp_path / "a.jsonl", audit_csv=tmp_path / "a.csv",
+                     audit_qids_path=tmp_path / "q.txt")
+    path = tmp_path / "predictions_zero_shot_k3.jsonl"
+    saved = load_jsonl(path)
+    saved[0]["context_ids"] = saved[0]["context_ids"][::-1] + ["doan_khac"]    # truy hồi khác lần trước
+    saved[1]["question"] += " (câu khác)"
+    del saved[2]                                                               # câu không có trong lần trước
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in saved), encoding="utf-8")
+    calls = []
+    again = _evaluate(calls, reuse=er.load_reusable_rows([tmp_path]))
+    assert sorted(q for q, _ in calls) == sorted(s["question"] for s in samples[:3])
+    assert len(again) == 2 * len(samples) and all("contexts" in r for r in again)
+
+
+def test_reuse_missing_directory_fails_clearly(tmp_path):
+    with pytest.raises(FileNotFoundError, match="khong_co"):
+        er.load_reusable_rows([tmp_path / "khong_co"])
+    with pytest.raises(FileNotFoundError, match="predictions_"):
+        er.load_reusable_rows([tmp_path])
+
+
+def test_cli_reuse_predictions_and_cleans_partial_files(tmp_path):
+    first, second = tmp_path / "main", tmp_path / "ksweep"
+    base = ["--mock", "--systems", "zero_shot"]
+    assert er.main([*base, "--k", "3", "--override", f"eval.output_dir={first}"]) == 0
+    assert er.main([*base, "--k", "1", "3", "--reuse-predictions", str(first),
+                    "--override", f"eval.output_dir={second}"]) == 0
+    saved = json.loads((second / "summary.json").read_text(encoding="utf-8"))
+    assert saved["reused"] == {"zero_shot/k3": len(_mock_samples())}
+    assert (second / "predictions_zero_shot_k3.jsonl").is_file()
+    assert not list(second.glob("partial_*"))

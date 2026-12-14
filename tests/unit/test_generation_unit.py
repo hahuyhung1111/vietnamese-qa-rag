@@ -222,3 +222,58 @@ def test_audit_samples_are_paired_and_stratified():
     assert sum(1 for s in audit if s["double_annotated"]) == 30
     _, again = hm.evaluate_rag_and_hallucination(_audit_records(), nli_scorer=None, audit_sample_size=100, seed=42)
     assert [s["audit_id"] for s in again] == [s["audit_id"] for s in audit]
+
+
+# ---------------------------------------------------------------- nạp prompt dài theo từng phần (k = 10 trên T4)
+class _WordIdTokenizer(_FakeTokenizer):
+    """Mỗi từ một id, đủ để chạy `generate` của một mô hình Qwen3 tí hon khởi tạo ngẫu nhiên."""
+
+    pad_token_id = 0
+
+    def __call__(self, text, **kwargs):
+        import torch
+        from transformers import BatchEncoding
+
+        ids = torch.tensor([[3 + sum(map(ord, w)) % 90 for w in text.split()]])
+        return BatchEncoding({"input_ids": ids, "attention_mask": torch.ones_like(ids)})
+
+    def decode(self, ids, **kwargs):
+        return " ".join(str(int(i)) for i in ids)
+
+
+def _tiny_generator(**generation):
+    import torch
+    from transformers import Qwen3Config, Qwen3ForCausalLM
+
+    from src.generation.generator import RAGGenerator
+
+    torch.manual_seed(0)
+    model = Qwen3ForCausalLM(Qwen3Config(
+        vocab_size=100, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4,
+        num_key_value_heads=2, head_dim=8, max_position_embeddings=2048, eos_token_id=1, bos_token_id=2)).eval()
+    cfg = load_config(CONFIG_PATH)
+    cfg["generation"] = {**cfg["generation"], "max_new_tokens": 12, **generation}
+    lengths = []
+    model.model.embed_tokens.register_forward_pre_hook(lambda _m, args: lengths.append(args[0].shape[1]))
+    return RAGGenerator(cfg, model=model, tokenizer=_WordIdTokenizer()), lengths
+
+
+def test_long_prompt_is_prefilled_in_chunks_with_identical_output():
+    contexts = [{"id": f"c{i}", "title": f"Bài {i}", "text": " ".join(f"từ{i}_{j}" for j in range(40))} for i in range(10)]
+    full, full_lengths = _tiny_generator(prefill_full_max_tokens=10_000)
+    chunked, lengths = _tiny_generator(prefill_full_max_tokens=100, prefill_chunk_tokens=64)
+    expected = full.generate_raw("Câu hỏi gì?", contexts)
+    assert chunked.generate_raw("Câu hỏi gì?", contexts) == expected
+    assert max(full_lengths) > 400 and max(lengths) == 64
+    assert sum(lengths) == sum(full_lengths)            # không bỏ token nào của prompt
+
+
+def test_short_prompt_is_prefilled_at_once():
+    generator, lengths = _tiny_generator(prefill_full_max_tokens=10_000, prefill_chunk_tokens=8)
+    generator.generate_raw("Câu hỏi gì?", [{"id": "c", "title": "Bài", "text": "một đoạn ngắn"}])
+    assert lengths[0] > 8
+
+
+def test_prefill_limits_are_in_config():
+    gen = load_config(CONFIG_PATH)["generation"]
+    assert 0 < gen["prefill_chunk_tokens"] <= gen["prefill_full_max_tokens"] <= 3857   # k=5 dài nhất đã chạy được trên T4

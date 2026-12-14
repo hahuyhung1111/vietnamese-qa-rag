@@ -65,6 +65,10 @@ qlora_data:
 
 generation:
   max_new_tokens: 256
+  # Prompt dài hơn prefill_full_max_tokens được nạp vào KV cache từng phần prefill_chunk_tokens token để vừa VRAM của
+  # T4 ở k = 10; nội dung prompt giữ nguyên, không cắt đoạn nào.
+  prefill_full_max_tokens: 3072
+  prefill_chunk_tokens: 1024
   do_sample: false                  # greedy để kết quả tái lập được
   empty_question_message: "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."
 

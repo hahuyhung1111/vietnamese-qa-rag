@@ -49,7 +49,7 @@ steps:
     title: "Extractive RAG vs Zero-shot RAG vs QLoRA RAG (k chính) và kiểm định ảo giác"
     task: "T051 (Hà Huy Hưng)"
     script: "scripts/eval_rag.py"
-    # 500 câu mỗi miền (chọn có seed): zero-shot + QLoRA khoảng 2,5 giờ trên T4; toàn tập test khoảng 10 giờ
+    # 500 câu mỗi miền (chọn có seed): zero-shot + QLoRA khoảng 5-6 giờ trên T4
     args: ["--config", "configs/generation_qlora.yaml", "--k", "5", "--limit", "500",
            "--override", "eval.output_dir={results_dir}"]
     results_dir: "outputs/eval_rag"

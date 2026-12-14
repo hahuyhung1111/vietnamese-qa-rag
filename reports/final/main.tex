@@ -49,7 +49,7 @@ Qwen3-4B bằng QLoRA trên 6.000 mẫu có ngữ cảnh, trong đó 30\% là m�
 Wikipedia và 500 câu luật, 5 đoạn truy hồi mỗi câu), QLoRA giảm tỉ lệ trả lời bừa ở câu không có đáp án từ 0,689
 xuống 0,199, tăng độ trung thực đo bằng NLI từ 0,633 lên 0,958, tăng EM/F1 trên câu Wikipedia có đáp án từ
 0,000/0,258 lên 0,393/0,522 (kiểu SQuAD 2.0 trên toàn tập: từ 0,094/0,274 lên 0,516/0,606) và giảm thời gian phản hồi trung bình từ 12,4 xuống 6,4 giây trên GPU T4. Đổi lại, mô hình từ chối nhầm
-nhiều hơn, rõ nhất ở miền luật (0,416 so với 0,056), vì dữ liệu tinh chỉnh chỉ có Wikipedia.
+nhiều hơn, rõ nhất ở miền luật (0,416 so với 0,056), tập trung ở câu hỏi có/không và các điều luật dài.
 \cho{một câu kết quả truy hồi: Recall@10/MRR@10 của hybrid so với BM25 trên hai miền (TV2)}
 \cho{một câu kết quả Extractive QA: EM/F1 của PhoBERT và XLM-R trên test}
 \end{abstract}
@@ -419,11 +419,43 @@ vi được dạy bằng 10\% mẫu rút đoạn vàng. Khi trượt đoạn và
 đáp án đúng; QLoRA trả lời 11 câu và không câu nào đúng. Nếu chỉ xét câu có trả lời, QLoRA đúng 0,764 (172/225) so
 với 0,677 (214/316) của zero-shot: QLoRA trả lời ít hơn nhưng chính xác hơn khi đã trả lời.
 
-Ở miền luật, bộ truy hồi tìm được đoạn liên quan ở 88\% câu, nhưng QLoRA vẫn từ chối 35,9\% số câu đó. Đây là lỗi của
-bộ sinh, không phải của bộ truy hồi. Giả thuyết của nhóm là lệch miền: dữ liệu tinh chỉnh chỉ có Wikipedia với đáp án
-ngắn là một cụm từ, trong khi câu hỏi luật thường cần tổng hợp nhiều khoản và nhiều điều luật (recall@5 chỉ 0,629 dù
-88\% câu có ít nhất một đoạn đúng). \cho{kiểm chứng giả thuyết: đọc 20--30 câu luật QLoRA từ chối dù có đoạn đúng,
-phân loại nguyên nhân, đưa 1--2 ví dụ}
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lc}
+\toprule
+Ngữ cảnh và dạng câu trả lời & Số câu \\
+\midrule
+Đủ: một chi tiết nằm gọn trong một đoạn & 10 \\
+Đủ: câu trả lời là cả quy định hoặc danh sách & 6 \\
+Đủ: câu hỏi có/không & 5 \\
+Đủ: phải ghép hai đoạn & 2 \\
+\midrule
+Thiếu câu trả lời & 7 \\
+\bottomrule
+\end{tabular}
+\caption{Phân loại bằng cách đọc 30 câu luật lấy ngẫu nhiên trong 158 câu QLoRA từ chối dù top-5 có đoạn được gán nhãn.}
+\label{tab:law}
+\end{table}
+
+Ở miền luật, top-5 có đoạn thuộc điều luật liên quan ở 88\% câu, nhưng QLoRA vẫn từ chối 158/440 câu đó (35,9\%).
+Nhóm đọc 30 câu lấy ngẫu nhiên trong 158 câu này (Bảng~\ref{tab:law}). Ở 23 câu (77\%, khoảng tin cậy 95\%:
+59--88\%), ngữ cảnh đủ để trả lời, tức là lỗi của bộ sinh. Ví dụ, với câu ``Nội dung của di chúc thì có được viết tắt
+không?'', đoạn xếp hạng 1 ghi rõ ``Di chúc không được viết tắt'' nhưng QLoRA vẫn từ chối.
+
+Ở 7 câu còn lại, từ chối là hợp lý vì ngữ cảnh thiếu câu trả lời. Nhãn được gán cho mọi đoạn của điều luật liên quan,
+trong khi điều luật dài bị chia thành nhiều đoạn, nên đoạn truy hồi được có thể nêu hành vi vi phạm mà không có mức
+phạt ghi ở đầu khoản, thuộc đoạn trước. Với câu hỏi về mức phạt khi xe máy bấm còi từ 22 giờ đến 5 giờ trong đô thị,
+QLoRA từ chối còn zero-shot lấy nhầm mức phạt của khoản kế tiếp (200--300 nghìn đồng, mức đúng là 100--200 nghìn đồng).
+
+Thống kê trên cả 440 câu cho thấy từ chối tập trung ở hai nhóm. Nhóm thứ nhất hỏi về Điều 5 và Điều 6 Nghị định
+100/2019/NĐ-CP, hai điều dài về xử phạt giao thông bị chia thành 11 và 8 đoạn: QLoRA từ chối 70/98 câu (71,4\%), so với
+25,7\% ở các câu khác (kiểm định Fisher, $p = 4{,}4 \cdot 10^{-16}$). Nhóm thứ hai là câu hỏi có/không: 25/35 câu
+(71,4\%) so với 32,8\% ($p = 1{,}1 \cdot 10^{-5}$); dạng này chỉ có 34 trong 6.000 mẫu tinh chỉnh. Ngoài hai nhóm này,
+tỉ lệ từ chối là 67/311 (21,5\%), gần bằng Wikipedia (22,7\%). Ngược lại, câu hỏi ``như thế nào'', vốn cần tổng hợp
+cả quy định, bị từ chối ít hơn các câu khác (27,5\% so với 42,2\%). Như vậy, chênh lệch giữa hai miền tập trung ở
+dạng câu hỏi hiếm trong dữ liệu tinh chỉnh và ở các điều luật dài bị chia đoạn, không phải ở các câu cần tổng hợp nhiều
+ý.
 
 \subsection{Số đoạn ngữ cảnh $k$}
 
@@ -452,10 +484,11 @@ xuất lệch ranh giới span}
 Nhóm đã xây dựng hệ thống hỏi đáp tiếng Việt đa miền gồm bộ truy hồi bốn cấp độ, reader trích xuất và bộ sinh
 Qwen3-4B. Tinh chỉnh QLoRA với 30\% mẫu dạy từ chối giảm mạnh ảo giác (trả lời bừa từ 0,689 xuống 0,199, độ trung
 thực từ 0,633 lên 0,958) và tăng tốc độ phản hồi, với cái giá là từ chối nhầm tăng, nhất là ở miền chưa có trong dữ
-liệu tinh chỉnh. Phân tích lỗi cho thấy ở Wikipedia, phần lớn từ chối xảy ra khi bộ truy hồi bỏ sót đoạn đúng, còn ở
-miền luật lỗi nằm ở bộ sinh. \cho{kết luận về truy hồi và Extractive QA} Hướng phát triển: bổ sung dữ liệu tinh chỉnh
-miền luật với câu trả lời tổng hợp nhiều đoạn, hiệu chỉnh ngưỡng từ chối theo miền, và dùng reranker để tăng tỉ lệ
-đoạn đúng trong ngữ cảnh.
+liệu tinh chỉnh. Phân tích lỗi cho thấy ở Wikipedia, gần một nửa số lần từ chối xảy ra khi bộ truy hồi bỏ sót đoạn
+đúng. Ở miền luật, phần lớn là lỗi của bộ sinh, tập trung ở câu hỏi có/không và các điều luật dài bị chia thành nhiều
+đoạn. \cho{kết luận về truy hồi và Extractive QA} Hướng phát triển: bổ sung dữ liệu tinh chỉnh miền luật và câu hỏi
+có/không, giữ phần đầu khoản (mức phạt) trong từng đoạn khi chia điều luật dài, và dùng reranker để tăng tỉ lệ đoạn đúng
+trong ngữ cảnh.
 
 % ======================================================================
 \section*{Limitations}

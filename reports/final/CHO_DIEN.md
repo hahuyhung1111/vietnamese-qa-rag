@@ -20,19 +20,12 @@ tìm `\cho{` và `\so` trong `main.tex`. Biên dịch trên Overleaf bằng XeLa
 
 | Mục | Cần điền | Nguồn số liệu |
 |---|---|---|
-| Abstract, Giới thiệu (3) | Kết quả Extractive QA | `scripts/eval_qa.py` sau T037/T038 |
-| 4.2 Thiết lập | Siêu tham số reader PhoBERT/XLM-R, thời gian, VRAM | `configs/qa_*.yaml`, log W&B |
-| Bảng Extractive QA | 12 ô `??` và nhận xét | `outputs/eval_qa/summary.json` |
-| Bảng RAG, dòng Extractive RAG | 11 ô `??` | notebook 04, `SYSTEMS = ["extractive"]`, `REUSE_FROM` lần chạy `main` |
-| 5.3 Số đoạn $k$ | Bảng hoặc hình khảo sát $k$ | notebook 04, `RUN = "ksweep"` |
 | 5.4 Chấm tay | Tỉ lệ 5 nhãn, Cohen's kappa, khớp với NLI | `python scripts/summarize_audit.py summarize` |
-| 5.5 Ablation reader | Tách từ, cửa sổ 192:48, đường cong τ, Extractive RAG so với đoạn đúng | `eval_qa.py --windows 192:48 --sweep-threshold --rag` |
-| 5.6 Ví dụ đầu ra | 3 ví dụ | predictions và tệp chấm tay |
-| Limitations | Bổ sung theo kết quả chấm tay và Extractive QA | |
+| Limitations | Bổ sung theo kết quả chấm tay | |
 
 ## Cả nhóm
 
-- Kết luận: thêm một câu về truy hồi và Extractive QA.
+- Kết luận: thêm một câu về truy hồi (TV2).
 - Đóng góp thành viên: nội dung và tỉ lệ đóng góp của từng người, gồm cả Trần Trung Hiếu.
 - Đối chiếu lại các mục bổ sung trong `references.bib` (QLoRA, survey ảo giác, RAGAs, Lost in the Middle, Qwen3,
   DeBERTaV3, VnCoreNLP, McNemar, Cohen) với trang hội nghị trước khi nộp.

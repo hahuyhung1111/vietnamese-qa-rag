@@ -13,6 +13,10 @@ venv/
 !.specify/memory/
 .specify/memory/*
 !.specify/memory/constitution.md
+ghi_chu_ca_nhan/
+/.chainlit/
+/.files/
+.vscode/
 
 # Dữ liệu và trọng số lớn: KHÔNG đưa lên repo (dùng link tải ngoài)
 data/raw/*

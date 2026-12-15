@@ -16,6 +16,7 @@ from src.demo.app import LATENCY_TARGET_SEC
 
 
 def source_name(rank: int) -> str:
+    """Tên thẻ nguồn trùng số trích dẫn trong câu trả lời, ví dụ rank 1 -> `[1]`."""
     return f"[{int(rank)}]"
 
 
@@ -33,12 +34,14 @@ def source_elements(result: Mapping[str, Any]) -> list[dict[str, str]]:
 
 
 def retrieval_step_text(result: Mapping[str, Any]) -> str:
+    """Tóm tắt bước truy hồi: số đoạn, bộ truy hồi, miền và top_k."""
     st = result.get("settings", {})
     return (f"Truy hồi {len(result.get('contexts') or [])} đoạn bằng `{st.get('retriever_mode', '')}` "
             f"(miền `{st.get('domain_filter', '')}`, top_k = {st.get('top_k', '')}).")
 
 
 def answer_step_text(result: Mapping[str, Any]) -> str:
+    """Tóm tắt bước sinh câu trả lời: chế độ trả lời, số đoạn được trích, thời gian phản hồi."""
     st = result.get("settings", {})
     return (f"Chế độ `{st.get('reader_mode', '')}` · {len(result.get('cited_ids') or [])} đoạn được trích · "
             f"thời gian phản hồi {float(result.get('latency_sec', 0.0)):.2f} giây.")
@@ -66,6 +69,7 @@ def answer_markdown(result: Mapping[str, Any]) -> str:
 
 
 def welcome_markdown(mock_components: Sequence[str]) -> str:
+    """Tin nhắn chào khi mở chat; báo các thành phần đang dùng bản giả lập nếu có."""
     text = ("**Chatbot hỏi đáp tiếng Việt có trích dẫn nguồn.** Trả lời dựa trên tài liệu truy hồi, ghi số nguồn "
             "[n] sau thông tin lấy từ tài liệu (bấm vào [n] để xem đoạn gốc); từ chối khi tài liệu không đủ căn cứ. "
             "Đổi miền, bộ truy hồi, chế độ trả lời và top_k ở nút cài đặt cạnh ô nhập.")

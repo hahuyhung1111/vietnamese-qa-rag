@@ -206,7 +206,8 @@ class DemoBackend:
             mocks.append(mock_label)
         return component
 
-    def _settings(self, domain_filter, retriever_mode, reader_mode, top_k) -> dict[str, Any]:
+    def _settings(self, domain_filter: str | None, retriever_mode: str | None, reader_mode: str | None,
+                  top_k: int | float | None) -> dict[str, Any]:
         s = {
             "domain_filter": domain_filter if domain_filter is not None else self.defaults["domain_filter"],
             "retriever_mode": retriever_mode if retriever_mode is not None else self.defaults["retriever_mode"],
@@ -319,6 +320,7 @@ def _resolve(path: str | Path) -> Path:
 
 
 def load_corpus(path: str | Path) -> dict[str, dict[str, Any]]:
+    """Đọc `corpus.jsonl` thành dict `chunk_id -> đoạn`, kiểm tra hợp đồng `CorpusChunk` từng dòng."""
     corpus: dict[str, dict[str, Any]] = {}
     for record in load_jsonl(path):
         chunk = validate_corpus_chunk(record)

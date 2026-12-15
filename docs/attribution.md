@@ -12,6 +12,7 @@ Tài liệu này đáp ứng **Nguyên tắc IV (Nguyên bản và ghi nguồn)*
 | **Căn chỉnh vị trí đáp án & Tách từ** | `src/qa/span_alignment.py` | Thuật toán ánh xạ offset hai chiều `raw_char <-> segmented_char <-> BPE subword` cho `PhoBERT` | `py_vncorenlp`, `underthesea`, `PhobertTokenizer` |
 | **Cửa sổ trượt & Hậu xử lý SQuAD 2.0** | `src/qa/sliding_window.py`, `src/qa/postprocess.py` | Chia cửa sổ trượt (`max_len`, `stride`), mặt nạ vùng ngữ cảnh, gán nhãn `(0, 0)`, tổ hợp `start/end logits`, tính $\Delta$ và dò ngưỡng $\tau_{\text{null}}$ | `torch`, `transformers` (mô hình nền `PhoBERT` / `XLM-R`) |
 | **Dữ liệu & Hậu xử lý Sinh RAG** | `src/generation/qlora_dataset.py`, `src/generation/citation_parser.py` | Pipeline kiến tạo dữ liệu QLoRA có ngữ cảnh truy hồi & 30% mẫu từ chối, cắt nhiễu giữ `max_seq_len=1536`, parser lọc `[n]` hợp lệ & nhận diện từ chối theo cụm ngữ nghĩa | `transformers`, `peft`, `bitsandbytes`, `accelerate` |
+| **Huấn luyện QLoRA & Sinh câu trả lời** | `src/generation/qlora_trainer.py`, `src/generation/generator.py`, `src/generation/prompts.py` | Mặt nạ nhãn chỉ tính loss trên token câu trả lời (`mask_prompt_labels`, `tokenize_record`), data collator đệm batch, tính số bước tích lũy gradient theo số GPU; dựng prompt RAG đánh số `[n]` từ YAML | `transformers.Trainer` (vòng lặp huấn luyện), `peft` (LoRA), `bitsandbytes` (NF4 4-bit, `paged_adamw_8bit`), `accelerate` |
 | **Các hàm đo lường đánh giá** | `src/evaluation/{retrieval,qa,hallucination}_metrics.py` | `Recall@k`, `MRR@10`, `normalize_vietnamese_answer`, `EM`, `F1`, `Answer Containment`, `Citation Precision/Recall`, `detect_semantic_abstention`, lấy mẫu kiểm định 100 câu ghép cặp | `MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` (chấm NLI Faithfulness) |
 | **Khung chạy & Giao diện** | `src/runtime.py`, `src/demo/app.py`, `src/demo/chainlit_app.py`, `scripts/run_demo.py` | Nạp YAML, cố định seed, kiểm định schema hợp đồng; giao diện chat Chainlit, link công khai qua Cloudflare khi chạy trên Kaggle | `pyyaml`, `wandb`, `chainlit`, `pycloudflared`, `pytest` |
 
@@ -53,3 +54,34 @@ Mọi đoạn code tham khảo ý tưởng hoặc đoạn cài đặt từ mã n
 ## 4. Thư viện phần mềm chính
 
 Danh sách phiên bản cố định được ghim trong [`requirements.txt`](../requirements.txt): `torch`, `transformers`, `datasets`, `accelerate`, `peft`, `bitsandbytes`, `sentence-transformers`, `sentencepiece`, `protobuf`, `faiss-cpu`, `underthesea`, `py_vncorenlp`, `pymupdf`, `beautifulsoup4`, `pytest`, `wandb`, `numpy`, `pandas`, `scikit-learn`, `tqdm`, `pyyaml`, `chainlit`, `opentelemetry-api`, `opentelemetry-sdk`, `pycloudflared`.
+
+License của các thư viện chính (theo metadata trên PyPI):
+
+| Thư viện | Vai trò | License |
+|---|---|---|
+| `torch` | Tensor, huấn luyện | BSD-3-Clause (kèm license của các thành phần đi kèm) |
+| `transformers`, `datasets`, `accelerate`, `peft` | Mô hình pretrained, tải dữ liệu, `Trainer`, LoRA | Apache-2.0 |
+| `bitsandbytes` | Lượng tử hóa 4-bit NF4, optimizer 8-bit | MIT |
+| `sentence-transformers` | Dense retrieval zero-shot, reranker | Apache-2.0 |
+| `faiss-cpu` | Chỉ mục vector `IndexFlatIP` | MIT |
+| `underthesea`, `py_vncorenlp` | Tách từ tiếng Việt | Apache-2.0, MIT |
+| `pymupdf` | Đọc PDF quy chế đào tạo | AGPL-3.0 (hoặc license thương mại) |
+| `wandb` | Theo dõi thí nghiệm | MIT |
+| `chainlit` | Giao diện Chatbot Demo | Apache-2.0 |
+| `pycloudflared` | Link công khai tạm thời khi chạy demo trên Kaggle | MIT |
+
+---
+
+## 5. Phương pháp tham khảo
+
+Các phương pháp nhóm cài đặt hoặc sử dụng, theo bài báo gốc (BibTeX trong `reports/proposal/references.bib`):
+
+| Phương pháp | Dùng ở | Bài báo |
+|---|---|---|
+| Retrieval-Augmented Generation | Toàn hệ thống RAG | Lewis et al. (2020), NeurIPS (`lewis2020rag`) |
+| Okapi BM25 | `src/retrieval/` | Robertson & Zaragoza (2009) (`robertson2009bm25`) |
+| Dense Passage Retrieval, InfoNCE với in-batch negatives | `src/retrieval/` | Karpukhin et al. (2020), EMNLP (`karpukhin2020dpr`) |
+| Reciprocal Rank Fusion | `src/retrieval/` | Cormack et al. (2009), SIGIR (`cormack2009rrf`) |
+| Đọc hiểu có câu không trả lời được, ngưỡng no-answer | `src/qa/` | Rajpurkar et al. (2018), ACL (`rajpurkar2018squad2`) |
+| LoRA | `src/generation/qlora_trainer.py` | Hu et al. (2022), ICLR (`hu2022lora`) |
+| QLoRA: NF4, double quantization, paged optimizer | `src/generation/qlora_trainer.py` | Dettmers et al. (2023), *QLoRA: Efficient Finetuning of Quantized LLMs*, NeurIPS (`https://arxiv.org/abs/2305.14314`) |

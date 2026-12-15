@@ -81,6 +81,7 @@ async def _answer(question: str) -> None:
 
 @cl.on_chat_start
 async def on_chat_start() -> None:
+    """Mở phiên chat: gửi bảng cài đặt, lưu cài đặt mặc định và tin nhắn chào; `DEMO_AUTO_ASK` để tự hỏi thử."""
     settings = await cl.ChatSettings(_settings_widgets()).send()
     cl.user_session.set("settings", {**BACKEND.defaults, **settings})
     await cl.Message(content=view.welcome_markdown(BACKEND.mock_components)).send()
@@ -93,9 +94,11 @@ async def on_chat_start() -> None:
 
 @cl.on_settings_update
 async def on_settings_update(settings: dict) -> None:
+    """Lưu cài đặt mới (miền, bộ truy hồi, chế độ trả lời, top_k) vào phiên chat."""
     cl.user_session.set("settings", {**BACKEND.defaults, **settings})
 
 
 @cl.on_message
 async def on_message(message: cl.Message) -> None:
+    """Trả lời một câu hỏi của người dùng."""
     await _answer(message.content)

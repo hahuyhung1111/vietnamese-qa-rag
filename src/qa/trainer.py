@@ -98,6 +98,7 @@ class QATrainingConfig:
 
     @classmethod
     def from_config(cls, config: Mapping[str, Any]) -> QATrainingConfig:
+        """Đọc mục `model` và `training` của config; báo lỗi nếu lưới τ_null rỗng hoặc chỉ số chọn mô hình lạ."""
         model = config["model"]
         training = config["training"]
         grid = tuple(float(t) for t in model["null_threshold_grid"])

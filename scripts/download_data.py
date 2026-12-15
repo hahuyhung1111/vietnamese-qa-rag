@@ -1,5 +1,7 @@
 """Tải UIT-ViQuAD 2.0 và Zalo Legal từ HuggingFace, lưu ra data/raw/ dạng JSONL.
 
+Người sở hữu: Hà Huy Hưng
+
 Cách chạy (từ thư mục gốc của repo):
     python scripts/download_data.py              # tải cả hai bộ
     python scripts/download_data.py --only viquad
@@ -13,7 +15,9 @@ Kết quả:
 import argparse
 import json
 import shutil
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 from datasets import load_dataset
 from huggingface_hub import hf_hub_download
@@ -26,7 +30,7 @@ ZALO_ID = "GreenNode/zalo-ai-legal-text-retrieval-vn"
 ZALO_FILES = ["corpus.jsonl", "queries.jsonl", "qrels/train.jsonl", "qrels/test.jsonl"]
 
 
-def save_jsonl(rows, path: Path) -> int:
+def save_jsonl(rows: Iterable[Mapping[str, Any]], path: Path) -> int:
     """Ghi từng dòng dict ra file JSONL (giữ nguyên tiếng Việt), trả về số dòng."""
     path.parent.mkdir(parents=True, exist_ok=True)
     n = 0

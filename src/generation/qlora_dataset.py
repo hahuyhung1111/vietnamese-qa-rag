@@ -65,6 +65,7 @@ class QLoRADataConfig:
 
     @classmethod
     def from_config(cls, config: Mapping[str, Any], split: str = "train") -> QLoRADataConfig:
+        """Đọc tham số từ config; `split` chọn giới hạn số mẫu `max_train_samples` hoặc `max_val_samples`."""
         data = config["qlora_data"]
         max_samples = data.get(f"max_{split}_samples")
         cfg = cls(

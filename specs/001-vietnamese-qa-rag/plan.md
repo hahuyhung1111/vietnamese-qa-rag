@@ -35,7 +35,7 @@ Xây dựng hoàn chỉnh hệ thống Hỏi đáp Tiếng Việt đa miền k�
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-### Pre-Phase 0 Gate Evaluation (Constitution v1.0.2)
+### Pre-Phase 0 Gate Evaluation (Constitution v1.0.5)
 
 - **Nguyên tắc I — Tái lập được (NON-NEGOTIABLE)**: **PASS**. `requirements.txt` đã lên lịch ghim phiên bản chính xác `==` từ môi trường Kaggle T4 tại `T055`, mọi cấu hình (kể cả prompt) nằm trong `configs/*.yaml` với `set_seed` cố định, `scripts/` tái tạo từng bảng kết quả và `README.md` đủ 4 mục (`Cài đặt`, `Tải dữ liệu`, `Huấn luyện`, `Đánh giá`).
 - **Nguyên tắc II — Dữ liệu và trọng số ngoài repo**: **PASS**. `data/raw/`, `data/processed/`, `indexes/`, `checkpoints/` bị `.gitignore` chặn; riêng tệp danh sách ID chia tập (`data/splits/*.txt`) được commit để cố định thí nghiệm; `wiki_test` dùng `validation` gốc và `Zalo Legal` khử trùng lặp/giao train-test.
@@ -46,7 +46,7 @@ Xây dựng hoàn chỉnh hệ thống Hỏi đáp Tiếng Việt đa miền k�
 
 ### Post-Phase 1 Design Re-check
 
-- **Nguyên tắc I–VI sau thiết kế [data-model.md](./data-model.md) và `contracts/`**: **PASS**. Toàn bộ 6 thực thể dữ liệu, hợp đồng tệp JSONL, khóa danh sách chia tập tất định `data/splits/*.txt`, giao diện `Retriever.retrieve` / `answer`, phân tách 3 tệp metrics và quy trình giả lập `tests/mocks.py` khớp 100% với Hiến pháp `v1.0.2` và không phát sinh ngoại lệ nào cần ghi nhận ở *Complexity Tracking*.
+- **Nguyên tắc I–VI sau thiết kế [data-model.md](./data-model.md) và `contracts/`**: **PASS**. Toàn bộ 6 thực thể dữ liệu, hợp đồng tệp JSONL, khóa danh sách chia tập tất định `data/splits/*.txt`, giao diện `Retriever.retrieve` / `answer`, phân tách 3 tệp metrics và quy trình giả lập `tests/mocks.py` khớp 100% với Hiến pháp `v1.0.5` và không phát sinh ngoại lệ nào cần ghi nhận ở *Complexity Tracking*.
 
 ## Project Structure
 

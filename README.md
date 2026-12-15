@@ -133,9 +133,13 @@ python scripts/reproduce_all.py --collect-only
 **Chatbot Demo** (Chainlit, mở http://127.0.0.1:7860):
 
 ```bash
-python scripts/run_demo.py --override use_mock_fallback=true    # máy không có GPU: thành phần giả lập
-python scripts/run_demo.py                                      # chạy thật với kho, retriever và Qwen3-4B
+# Máy không có GPU (dùng kho mẫu + BM25 + bộ trả lời giả lập để test giao diện ngay)
+python scripts/run_demo.py --override use_mock_fallback=true corpus_path=tests/fixtures/mock_corpus.jsonl retriever_mode=bm25
+# Chạy thật cục bộ (cần kho, chỉ mục, adapter QLoRA và GPU CUDA)
+python scripts/run_demo.py
 ```
+
+Để chạy Demo live trên GPU Kaggle kèm link công khai Cloudflare (`trycloudflare`), dùng `notebooks/06_demo_chainlit.ipynb`.
 
 ## Tái tạo kết quả
 
@@ -152,6 +156,7 @@ python scripts/run_demo.py                                      # chạy thật 
 | Khảo sát số đoạn k | `notebooks/04_eval_rag.ipynb` (`RUN = "ksweep"`) | `outputs/eval_rag_ksweep/summary_table.csv` |
 | Chấm tay 100 mẫu | `scripts/summarize_audit.py` | `outputs/audit_summary/` |
 | Mọi bảng của báo cáo cuối | `scripts/reproduce_all.py --collect-only` | `outputs/final_tables/` (`.csv`, `.md`, `.tex`) |
+| Chatbot Demo live (GPU + Cloudflare) | `notebooks/06_demo_chainlit.ipynb`, `scripts/run_demo.py` | Giao diện Chainlit kèm nguồn trích dẫn `[n]` |
 
 ## Khai báo sử dụng công cụ AI
 

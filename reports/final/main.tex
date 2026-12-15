@@ -50,6 +50,7 @@ Wikipedia và 500 câu luật, 5 đoạn truy hồi mỗi câu), QLoRA giảm t�
 xuống 0,199, tăng độ trung thực đo bằng NLI từ 0,633 lên 0,958, tăng EM/F1 trên câu Wikipedia có đáp án từ
 0,000/0,258 lên 0,393/0,522 (kiểu SQuAD 2.0 trên toàn tập: từ 0,094/0,274 lên 0,516/0,606) và giảm thời gian phản hồi trung bình từ 12,4 xuống 6,4 giây trên GPU T4. Đổi lại, mô hình từ chối nhầm
 nhiều hơn, rõ nhất ở miền luật (0,416 so với 0,056), tập trung ở câu hỏi có/không và các điều luật dài.
+Chấm tay 100 mẫu ghép cặp xác nhận tỉ lệ ảo giác trên câu đã trả lời giảm từ 38,6\% xuống 8,0\%.
 \cho{một câu kết quả truy hồi: Recall@10/MRR@10 của hybrid so với BM25 trên hai miền (TV2)}
 Trên đoạn cho sẵn, reader PhoBERT có tách từ đạt EM/F1 0,593/0,679 trên test ViQuAD 2.0, so với 0,511/0,601 của
 XLM-R. Dùng làm Extractive RAG, reader này nhanh nhất (0,17 giây/câu) và có EM/F1 trên câu có đáp án ngang QLoRA,
@@ -282,21 +283,22 @@ $-0{,}5$). Huấn luyện mất 17 phút (PhoBERT) và 25 phút (XLM-R), VRAM đ
 \toprule
 Miền & Phương pháp & R@5 & R@10 & MRR@10 \\
 \midrule
-\multirow{5}{*}{Wiki} & BM25 & \so & \so & \so \\
-& BGE-M3 zero-shot & \so & \so & \so \\
-& DPR tự huấn luyện & \so & \so & \so \\
-& Hybrid RRF & \so & \so & \so \\
-& Reranker & \so & \so & \so \\
+\multirow{5}{*}{Wiki} & BM25 & 0,763 & 0,813 & 0,667 \\
+& BGE-M3 zero-shot & 0,791 & 0,841 & 0,685 \\
+& DPR tự huấn luyện & 0,731 & 0,808 & 0,593 \\
+& Hybrid RRF & 0,833 & 0,891 & 0,725 \\
+& Reranker & \textbf{0,927} & \textbf{0,943} & \textbf{0,869} \\
 \midrule
-\multirow{5}{*}{Luật} & BM25 & \so & \so & \so \\
-& BGE-M3 zero-shot & \so & \so & \so \\
-& DPR tự huấn luyện & \so & \so & \so \\
-& Hybrid RRF & \so & \so & \so \\
-& Reranker & \so & \so & \so \\
+\multirow{5}{*}{Luật} & BM25 & 0,542 & 0,620 & 0,644 \\
+& BGE-M3 zero-shot & 0,641 & 0,726 & 0,708 \\
+& DPR tự huấn luyện & 0,520 & 0,627 & 0,593 \\
+& Hybrid RRF & 0,619 & 0,726 & 0,733 \\
+& Reranker & \textbf{0,699} & \textbf{0,763} & \textbf{0,825} \\
 \bottomrule
 \end{tabular}
-\caption{Truy hồi trên tập test (\texttt{scripts/eval\_retrieval.py}). \cho{TV2: thêm R@1, R@20 vào phụ lục nếu thiếu
-chỗ; ghi số câu mỗi miền}}
+\caption{Truy hồi trên tập test (\texttt{scripts/eval\_retrieval.py}): 2.653 câu Wikipedia có đáp án và 764 câu
+luật. BM25 tách theo âm tiết; reranker chấm lại các ứng viên của hybrid. R@$k$ là tỉ lệ đoạn liên quan nằm trong
+top-$k$; một điều luật thường gồm nhiều đoạn nên R@$k$ ở miền luật thấp hơn MRR@10.}
 \label{tab:retrieval}
 \end{table}
 
@@ -521,8 +523,35 @@ cho hệ thống chính vì phần lớn lợi ích về đoạn vàng đã đ�
 
 \subsection{Chấm tay}
 
-\cho{tỉ lệ 5 nhãn theo hệ thống và theo tầng, Cohen's $\kappa$ trên 30 mẫu chấm đôi, mức khớp giữa nhãn tay và điểm
-NLI (\texttt{scripts/summarize\_audit.py summarize})}
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Nhãn & Zero-shot & QLoRA \\
+\midrule
+Bám tài liệu & 27 & 23 \\
+Ảo giác nội tại & 15 & 2 \\
+Ảo giác ngoại lai & 2 & 0 \\
+Từ chối đúng & 6 & 22 \\
+Từ chối nhầm & 0 & 3 \\
+\midrule
+Ảo giác / câu đã trả lời & 17/44 (0,386) & \textbf{2/25 (0,080)} \\
+\bottomrule
+\end{tabular}
+\caption{Chấm tay 100 mẫu ghép cặp (50 câu test: 25 Wikipedia có đáp án, 15 không có đáp án, 10 luật).}
+\label{tab:audit}
+\end{table}
+
+Chấm tay (Bảng~\ref{tab:audit}) xác nhận kết quả của các chỉ số tự động. Trên câu đã trả lời, tỉ lệ ảo giác giảm
+từ 38,6\% (zero-shot) xuống 8,0\% (QLoRA). Phần lớn ảo giác của zero-shot là ảo giác nội tại, tức bóp méo hoặc đảo quan
+hệ trong chính đoạn được trích như ví dụ ở mục~\ref{sec:examples}: 8/15 câu Wikipedia không có đáp án và 5/10 câu
+luật. QLoRA từ chối đúng 14/15 câu không có đáp án và không ảo giác ở câu luật nào, đổi lại có 3 lần từ chối nhầm.
+Hai người chấm độc lập 30 mẫu, đồng ý ở 27 mẫu (Cohen's $\kappa = 0{,}83$); cả 3 mẫu lệch đều là QLoRA từ chối và
+người chấm khác nhau ở việc ngữ cảnh có đủ để trả lời hay không. Gộp thành ba nhóm (bám tài liệu, ảo giác, từ chối),
+hai người khớp hoàn toàn. Bộ nhận diện từ chối tự động khớp nhãn người ở cả 100 mẫu. Điểm NLI trung bình của câu
+bám tài liệu là 0,782, của câu ảo giác là 0,516: NLI phân biệt được hai nhóm nhưng hai phân bố còn chồng lấn, nên
+chưa thay được chấm tay.
 
 \subsection{Ablation reader trích xuất}
 
@@ -544,6 +573,7 @@ một phần vì đoạn vàng chỉ nằm trong top-5 ở 83,3\% câu. F1 trên
 0,588), vì đọc nhiều đoạn hơn thì dễ gặp một span đủ điểm để trả lời.
 
 \subsection{Ví dụ đầu ra}
+\label{sec:examples}
 
 \paragraph{QLoRA từ chối đúng, zero-shot bịa.} Câu không có đáp án ``Đại sứ quán Pháp ở Hoa Kỳ tọa lạc kế quảng
 trường gì?''. Đoạn hạng 1 viết về Paris: quanh quảng trường Concorde có ``nhiều tòa nhà quan trọng như Đại sứ quán Hoa
@@ -585,7 +615,7 @@ trong ngữ cảnh.
         test. Chỉ số chứa đáp án và nhận diện từ chối dựa trên so khớp chuỗi; độ trung thực dựa trên một mô hình NLI
         chưa được kiểm chứng riêng cho tiếng Việt, nên cần đối chiếu với chấm tay. Reader trích xuất chỉ được huấn
         luyện trên Wikipedia và chỉ trả về một span liên tục, nên chưa phù hợp với câu hỏi luật cần cả một quy định.
-        \cho{bổ sung theo kết quả chấm tay}
+        Chấm tay chỉ gồm 100 mẫu do thành viên nhóm chấm, nên tỉ lệ theo từng tầng (10--25 mẫu) có sai số lớn.
 \end{itemize}
 
 \section*{Đóng góp của thành viên}

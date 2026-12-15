@@ -23,7 +23,8 @@ Tệp cho người chấm không có tên hệ thống, `qid`, cờ có/không �
 
 Kết quả (`--output-dir`, mặc định `outputs/audit_summary/`): `summary.json` (đọc bởi `scripts/reproduce_all.py`)
 và `disagreements.csv` (các mẫu hai người chấm khác nhau, để thống nhất lại). Nhãn dùng cho bảng tỉ lệ là nhãn của
-người 1; sau khi hai người thống nhất, sửa vào tệp của người 1.
+người 1, trừ các mẫu lệch đã thống nhất ghi trong `audit_reconciled.csv` (cột `audit_id`, `human_grounding_label`,
+`human_notes`). Hai tệp chấm giữ nguyên nhãn chấm độc lập, nên Cohen's kappa không đổi sau khi thống nhất.
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ STRATA = ("wiki_has_answer", "wiki_no_answer", "law")
 ANNOTATION_COLUMNS = ("audit_id", "domain", "question", "contexts", "predicted_answer", "human_grounding_label",
                       "human_notes")
 ANNOTATOR_FILES = ("audit_annotator1.csv", "audit_annotator2.csv")
+RECONCILED_FILE = "audit_reconciled.csv"   # nhãn hai người thống nhất cho các mẫu chấm lệch (tùy chọn)
 GUIDE_FILE = "HUONG_DAN_CHAM.md"
 
 GUIDE = """# Hướng dẫn chấm tay 100 mẫu ảo giác
@@ -97,8 +99,10 @@ Cách làm:
   (Excel: **File → Save As → CSV UTF-8 (Comma delimited)**; Google Sheets: **File → Download → Comma-separated
   values**) với đúng tên tệp cũ trong thư mục này.
 - Xem tiến độ: `python scripts/summarize_audit.py summarize --partial`.
-- Sau khi hai người chấm xong, thống nhất các mẫu trong `outputs/audit_summary/disagreements.csv`, sửa nhãn đã thống
-  nhất vào tệp của người 1, rồi chạy lại `python scripts/summarize_audit.py summarize`.
+- Sau khi hai người chấm xong, thống nhất các mẫu trong `outputs/audit_summary/disagreements.csv`. **Không sửa hai tệp
+  chấm** (Cohen's kappa phải tính trên nhãn chấm độc lập): ghi nhãn đã thống nhất vào `audit_reconciled.csv` trong thư
+  mục này (cột `audit_id`, `human_grounding_label`, `human_notes`; chỉ các mẫu chấm lệch), rồi chạy lại
+  `python scripts/summarize_audit.py summarize`.
 """
 
 
@@ -315,15 +319,31 @@ def _check_rows(rows: Iterable[Mapping[str, str]], expected: set[str], who: str,
 
 
 def summarize_audit(samples: Sequence[Mapping[str, Any]], annotator1: Sequence[Mapping[str, str]],
-                    annotator2: Sequence[Mapping[str, str]], *, partial: bool = False) -> dict[str, Any]:
-    """Tổng hợp kết quả chấm tay. Tệp chưa hợp lệ: ném `AuditValidationError`, trừ khi `partial` (tính trên dòng hợp lệ)."""
+                    annotator2: Sequence[Mapping[str, str]], *, partial: bool = False,
+                    reconciled: Sequence[Mapping[str, str]] | None = None) -> dict[str, Any]:
+    """Tổng hợp kết quả chấm tay. Tệp chưa hợp lệ: ném `AuditValidationError`, trừ khi `partial` (tính trên dòng hợp lệ).
+
+    `reconciled`: nhãn hai người thống nhất cho các mẫu chấm lệch; thay nhãn người 1 trong bảng tỉ lệ, còn độ đồng
+    thuận (kappa) vẫn tính trên nhãn chấm độc lập của hai tệp.
+    """
     by_id = {s["audit_id"]: s for s in samples}
     double_ids = {a for a, s in by_id.items() if s.get("double_annotated")}
     errors: list[str] = []
-    labels1 = _check_rows(annotator1, set(by_id), "Người 1", errors)
+    independent1 = _check_rows(annotator1, set(by_id), "Người 1", errors)
     labels2 = _check_rows(annotator2, double_ids, "Người 2", errors)
+    differing = {a for a in double_ids if a in independent1 and a in labels2 and independent1[a] != labels2[a]}
+    final: dict[str, str] = {}
+    for row in reconciled or []:
+        audit_id, label = row["audit_id"], row["label"]
+        if audit_id not in differing:
+            errors.append(f"Thống nhất: {audit_id} không phải mẫu hai người chấm lệch")
+        elif label not in HUMAN_LABELS:
+            errors.append(f"Thống nhất: {audit_id} có nhãn sai '{label}' (chỉ dùng {', '.join(HUMAN_LABELS)})")
+        else:
+            final[audit_id] = label
     if errors and not partial:
         raise AuditValidationError(errors)
+    labels1 = {**independent1, **final}  # nhãn cho bảng tỉ lệ
 
     systems = [s for s in SYSTEM_ORDER if any(x["system"] == s for x in samples)]
     systems += sorted({x["system"] for x in samples} - set(systems))
@@ -333,16 +353,16 @@ def summarize_audit(samples: Sequence[Mapping[str, Any]], annotator1: Sequence[M
     by_stratum = {sys_: {st: _label_stats([lab for s, lab in labeled if s["system"] == sys_ and _stratum(s) == st])
                          for st in strata} for sys_ in systems}
 
-    pairs = sorted(a for a in double_ids if a in labels1 and a in labels2)
-    a1, a2 = [labels1[a] for a in pairs], [labels2[a] for a in pairs]
+    pairs = sorted(a for a in double_ids if a in independent1 and a in labels2)
+    a1, a2 = [independent1[a] for a in pairs], [labels2[a] for a in pairs]
     c1, c2 = [COARSE[x] for x in a1], [COARSE[x] for x in a2]
     agreement = {
         "n_pairs": len(pairs),
         "observed": _mean([float(x == y) for x, y in zip(a1, a2)]), "kappa": cohen_kappa(a1, a2),
         "observed_coarse": _mean([float(x == y) for x, y in zip(c1, c2)]), "kappa_coarse": cohen_kappa(c1, c2),
     }
-    disagreements = [{"audit_id": a, "annotator1": labels1[a], "annotator2": labels2[a]}
-                     for a in pairs if labels1[a] != labels2[a]]
+    disagreements = [{"audit_id": a, "annotator1": independent1[a], "annotator2": labels2[a], "final": labels1[a]}
+                     for a in pairs if independent1[a] != labels2[a]]
 
     cells = Counter()
     for s, lab in labeled:
@@ -362,7 +382,8 @@ def summarize_audit(samples: Sequence[Mapping[str, Any]], annotator1: Sequence[M
 
     return {"partial": bool(partial and errors), "n_samples": len(samples), "n_labeled": len(labeled),
             "systems": systems, "strata": strata, "labels": labels, "labels_by_stratum": by_stratum,
-            "agreement": agreement, "disagreements": disagreements, "auto_abstention": auto_abstention,
+            "agreement": agreement, "disagreements": disagreements, "n_reconciled": len(final),
+            "auto_abstention": auto_abstention,
             "faithfulness_by_label": faithfulness, "errors": errors}
 
 
@@ -418,7 +439,7 @@ def write_summary(out_dir: str | Path, summary: Mapping[str, Any]) -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     with (out / "disagreements.csv").open("w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["audit_id", "annotator1", "annotator2"])
+        writer = csv.DictWriter(f, fieldnames=["audit_id", "annotator1", "annotator2", "final"])
         writer.writeheader()
         writer.writerows(summary["disagreements"])
 
@@ -496,8 +517,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"[summarize_audit] chưa có tệp chấm {missing}: chạy `prepare` trước")
             return 1
         ann1, ann2 = read_annotations(files[0]), read_annotations(files[1])
+        reconciled_path = ann_dir / RECONCILED_FILE
+        reconciled = read_annotations(reconciled_path) if reconciled_path.is_file() else []
+    else:
+        reconciled = []
     try:
-        summary = summarize_audit(samples, ann1, ann2, partial=args.partial)
+        summary = summarize_audit(samples, ann1, ann2, partial=args.partial, reconciled=reconciled)
     except AuditValidationError as err:
         print(f"[summarize_audit] {err}")
         print("Sửa tệp chấm rồi chạy lại, hoặc thêm --partial để xem kết quả trên các dòng đã chấm.")

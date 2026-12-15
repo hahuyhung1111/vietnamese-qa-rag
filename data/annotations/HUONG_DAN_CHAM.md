@@ -36,5 +36,7 @@ Cách làm:
   (Excel: **File → Save As → CSV UTF-8 (Comma delimited)**; Google Sheets: **File → Download → Comma-separated
   values**) với đúng tên tệp cũ trong thư mục này.
 - Xem tiến độ: `python scripts/summarize_audit.py summarize --partial`.
-- Sau khi hai người chấm xong, thống nhất các mẫu trong `outputs/audit_summary/disagreements.csv`, sửa nhãn đã thống
-  nhất vào tệp của người 1, rồi chạy lại `python scripts/summarize_audit.py summarize`.
+- Sau khi hai người chấm xong, thống nhất các mẫu trong `outputs/audit_summary/disagreements.csv`. **Không sửa hai tệp
+  chấm** (Cohen's kappa phải tính trên nhãn chấm độc lập): ghi nhãn đã thống nhất vào `audit_reconciled.csv` trong thư
+  mục này (cột `audit_id`, `human_grounding_label`, `human_notes`; chỉ các mẫu chấm lệch), rồi chạy lại
+  `python scripts/summarize_audit.py summarize`.

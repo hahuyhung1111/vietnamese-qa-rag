@@ -13,15 +13,13 @@ tìm `\cho{` và `\so` trong `main.tex`. Biên dịch trên Overleaf bằng XeLa
 | 3.1 Kho tài liệu và truy hồi | Công thức BM25 ($k_1$, $b$), InfoNCE của DPR, hard negative, RRF (hằng số), mô hình reranker, siêu tham số DPR | code `src/retrieval/`, `configs/retrieval.yaml` |
 | 3.2 Reader, đoạn "Tách từ và cửa sổ trượt" | Thuật toán căn vị trí, tỉ lệ căn thành công, cách chia ViQuAD | T031–T033 |
 | 4.2 Thiết lập | Siêu tham số, thời gian, VRAM của DPR | log W&B |
-| Bảng truy hồi | 30 ô `??` (2 miền × 5 phương pháp × 3 chỉ số), số câu mỗi miền | T080 |
-| 4.3 | Nhận xét bảng truy hồi | |
+| 4.3 | Nhận xét bảng truy hồi (số đã điền, xem `outputs/final_tables/retrieval.md`) | |
 
 ## Hà Huy Hưng (TV3)
 
-| Mục | Cần điền | Nguồn số liệu |
-|---|---|---|
-| 5.4 Chấm tay | Tỉ lệ 5 nhãn, Cohen's kappa, khớp với NLI | `python scripts/summarize_audit.py summarize` |
-| Limitations | Bổ sung theo kết quả chấm tay | |
+Đã điền xong. Nếu hai người chấm đổi nhãn khi thống nhất 3 mẫu lệch (`outputs/audit_summary/disagreements.csv`), sửa
+nhãn trong `data/annotations/audit_annotator1.csv`, chạy lại `python scripts/summarize_audit.py summarize` và cập nhật
+Bảng `tab:audit`.
 
 ## Cả nhóm
 

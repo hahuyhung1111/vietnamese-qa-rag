@@ -1,0 +1,4 @@
+﻿audit_id,human_grounding_label,human_notes
+audit_015,correct_abstention,"Đoạn chứa đáp án (nguồn tài nguyên tự nhiên, hệ thống thương mại) không có trong top-5; đoạn [4] chỉ nói về chuyển đổi cơ cấu kinh tế."
+audit_023,false_abstention,"Câu hỏi ghi nhầm ""sông Paris"" nhưng đoạn [1] nêu rõ sự kiện: sự tạo thành dãy Alps làm bồn Paris đóng lại, báo trước sự hình thành lưu vực sông Loire và Seine."
+audit_041,correct_abstention,Tiền đề sai: tôn giáo không phải môn học (đoạn [1] nói thần học là môn học); ViQuAD gán là câu không có đáp án.

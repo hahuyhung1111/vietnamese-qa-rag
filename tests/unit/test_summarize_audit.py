@@ -162,7 +162,38 @@ def test_agreement_kappa_and_disagreements():
     # 3 nhóm: hai loại ảo giác gộp lại -> đồng ý hoàn toàn
     assert ag["observed_coarse"] == pytest.approx(1.0) and ag["kappa_coarse"] == pytest.approx(1.0)
     assert s["disagreements"] == [{"audit_id": "audit_001", "annotator1": "extrinsic_hallucination",
-                                   "annotator2": "intrinsic_hallucination"}]
+                                   "annotator2": "intrinsic_hallucination", "final": "extrinsic_hallucination"}]
+
+
+def test_reconciled_labels_change_rates_but_not_agreement():
+    """Nhãn thống nhất sau khi chấm chỉ dùng cho bảng tỉ lệ; kappa vẫn đo trên nhãn chấm độc lập."""
+    ann2 = _rows({"audit_001": "intrinsic_hallucination", "audit_002": "grounded"})
+    s = sa.summarize_audit(_samples(), _rows(LABELS_1), ann2,
+                           reconciled=_rows({"audit_001": "intrinsic_hallucination"}))
+    # zero_shot: audit_001 đổi extrinsic -> intrinsic; audit_003 vốn intrinsic
+    assert s["labels"]["zero_shot"]["counts"]["intrinsic_hallucination"] == 2
+    assert s["labels"]["zero_shot"]["counts"]["extrinsic_hallucination"] == 1
+    ag = s["agreement"]
+    assert ag["observed"] == pytest.approx(0.5) and ag["kappa"] == pytest.approx(1 / 3)
+    assert s["disagreements"] == [{"audit_id": "audit_001", "annotator1": "extrinsic_hallucination",
+                                   "annotator2": "intrinsic_hallucination", "final": "intrinsic_hallucination"}]
+    assert s["n_reconciled"] == 1
+
+
+def test_reconciled_without_file_keeps_annotator1_labels():
+    ann2 = _rows({"audit_001": "intrinsic_hallucination", "audit_002": "grounded"})
+    s = sa.summarize_audit(_samples(), _rows(LABELS_1), ann2)
+    assert s["disagreements"][0]["final"] == "extrinsic_hallucination"
+    assert s["n_reconciled"] == 0
+
+
+def test_reconciled_rejects_unknown_ids_and_bad_labels():
+    ann2 = _rows({"audit_001": "intrinsic_hallucination", "audit_002": "grounded"})
+    bad = _rows({"audit_002": "grounded", "audit_001": "sai_nhan"})   # audit_002 hai người đã khớp
+    with pytest.raises(sa.AuditValidationError) as err:
+        sa.summarize_audit(_samples(), _rows(LABELS_1), ann2, reconciled=bad)
+    text = "\n".join(err.value.errors)
+    assert "audit_002" in text and "sai_nhan" in text
 
 
 def test_human_vs_automatic_metrics():
@@ -226,6 +257,15 @@ def test_cli_prepare_then_summarize(tmp_path, capsys):
     summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     assert summary["mock"] is False and summary["agreement"]["n_pairs"] == 2
     assert _read_csv(out / "disagreements.csv")[0]["audit_id"] == "audit_001"
+
+    # Thống nhất mẫu lệch trong tệp riêng: tệp của người 1 giữ nguyên, kappa không đổi
+    with (ann_dir / sa.RECONCILED_FILE).open("w", encoding="utf-8-sig", newline="") as f:
+        f.write("audit_id,human_grounding_label,human_notes\naudit_001,intrinsic_hallucination,thống nhất\n")
+    assert sa.main(common) == 0
+    after = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert after["agreement"] == summary["agreement"]
+    assert after["labels"]["zero_shot"]["counts"]["intrinsic_hallucination"] == 2
+    assert _read_csv(out / "disagreements.csv")[0]["final"] == "intrinsic_hallucination"
 
 
 def test_cli_mock_summary(tmp_path):

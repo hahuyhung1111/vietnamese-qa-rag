@@ -533,22 +533,25 @@ Nhãn & Zero-shot & QLoRA \\
 Bám tài liệu & 27 & 23 \\
 Ảo giác nội tại & 15 & 2 \\
 Ảo giác ngoại lai & 2 & 0 \\
-Từ chối đúng & 6 & 22 \\
-Từ chối nhầm & 0 & 3 \\
+Từ chối đúng & 6 & 21 \\
+Từ chối nhầm & 0 & 4 \\
 \midrule
 Ảo giác / câu đã trả lời & 17/44 (0,386) & \textbf{2/25 (0,080)} \\
 \bottomrule
 \end{tabular}
-\caption{Chấm tay 100 mẫu ghép cặp (50 câu test: 25 Wikipedia có đáp án, 15 không có đáp án, 10 luật).}
+\caption{Chấm tay 100 mẫu ghép cặp (50 câu test: 25 Wikipedia có đáp án, 15 không có đáp án, 10 luật), nhãn sau
+khi hai người chấm thống nhất các mẫu lệch.}
 \label{tab:audit}
 \end{table}
 
 Chấm tay (Bảng~\ref{tab:audit}) xác nhận kết quả của các chỉ số tự động. Trên câu đã trả lời, tỉ lệ ảo giác giảm
 từ 38,6\% (zero-shot) xuống 8,0\% (QLoRA). Phần lớn ảo giác của zero-shot là ảo giác nội tại, tức bóp méo hoặc đảo quan
 hệ trong chính đoạn được trích như ví dụ ở mục~\ref{sec:examples}: 8/15 câu Wikipedia không có đáp án và 5/10 câu
-luật. QLoRA từ chối đúng 14/15 câu không có đáp án và không ảo giác ở câu luật nào, đổi lại có 3 lần từ chối nhầm.
-Hai người chấm độc lập 30 mẫu, đồng ý ở 27 mẫu (Cohen's $\kappa = 0{,}83$); cả 3 mẫu lệch đều là QLoRA từ chối và
-người chấm khác nhau ở việc ngữ cảnh có đủ để trả lời hay không. Gộp thành ba nhóm (bám tài liệu, ảo giác, từ chối),
+luật. QLoRA từ chối cả 15 câu Wikipedia không có đáp án (13 lần được chấm là từ chối đúng; 2 lần là từ chối nhầm vì
+ngữ cảnh vẫn đủ để trả lời dù câu hỏi có chi tiết sai) và không ảo giác ở câu luật nào, đổi lại có 4 lần từ chối
+nhầm. Hai người chấm độc lập 30 mẫu, đồng ý ở 27 mẫu (Cohen's $\kappa = 0{,}83$); cả 3 mẫu lệch đều là QLoRA từ chối
+và người chấm khác nhau ở việc ngữ cảnh có đủ để trả lời hay không. Sau khi thảo luận, hai người thống nhất 1 mẫu là
+từ chối nhầm và 2 mẫu là từ chối đúng. Gộp thành ba nhóm (bám tài liệu, ảo giác, từ chối),
 hai người khớp hoàn toàn. Bộ nhận diện từ chối tự động khớp nhãn người ở cả 100 mẫu. Điểm NLI trung bình của câu
 bám tài liệu là 0,782, của câu ảo giác là 0,516: NLI phân biệt được hai nhóm nhưng hai phân bố còn chồng lấn, nên
 chưa thay được chấm tay.

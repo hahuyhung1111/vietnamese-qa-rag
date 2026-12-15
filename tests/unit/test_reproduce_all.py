@@ -290,7 +290,10 @@ def test_write_table_csv_markdown_latex(tmp_path):
 def test_collect_only_builds_tables_without_running(tmp_path, monkeypatch):
     cfg_overrides = [f"output_dir={tmp_path / 'final'}", f"steps.rag.results_dir={tmp_path / 'rag'}",
                      f"steps.rag_ksweep.results_dir={tmp_path / 'ks'}",
-                     f"steps.rag.audit_files=[{tmp_path / 'audit.csv'}]"]
+                     f"steps.rag.audit_files=[{tmp_path / 'audit.csv'}]",
+                     # các bước còn lại trỏ vào thư mục trống, không đọc kết quả thật trong outputs/ của repo
+                     *(f"steps.{s}.results_dir={tmp_path / 'empty' / s}"
+                       for s in ("retrieval", "retrieval_ablation", "extractive_qa", "human_audit"))]
     _rag_summary(tmp_path / "rag")
     _rag_summary(tmp_path / "ks", k_values=(1, 3), with_nli=False)
     (tmp_path / "audit.csv").write_text("qid,system\nq1,qlora\n", encoding="utf-8")

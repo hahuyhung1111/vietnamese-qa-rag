@@ -17,9 +17,8 @@ tìm `\cho{` và `\so` trong `main.tex`. Biên dịch trên Overleaf bằng XeLa
 
 ## Hà Huy Hưng (TV3)
 
-Đã điền xong. Nếu hai người chấm đổi nhãn khi thống nhất 3 mẫu lệch (`outputs/audit_summary/disagreements.csv`), sửa
-nhãn trong `data/annotations/audit_annotator1.csv`, chạy lại `python scripts/summarize_audit.py summarize` và cập nhật
-Bảng `tab:audit`.
+Đã điền xong. Nhãn thống nhất của 3 mẫu chấm lệch nằm ở `data/annotations/audit_reconciled.csv`; hai tệp chấm giữ
+nguyên nhãn chấm độc lập.
 
 ## Cả nhóm
 

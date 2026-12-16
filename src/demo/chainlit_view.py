@@ -89,6 +89,15 @@ def example_questions(config: Mapping[str, Any], default: Sequence[str]) -> list
     return [q.strip() for q in raw if isinstance(q, str) and q.strip()]
 
 
+def follow_up_questions(questions: Sequence[str], asked: str, limit: int = 3) -> list[str]:
+    """Gợi ý dưới mỗi câu trả lời: tối đa `limit` câu mẫu đứng sau câu vừa hỏi (hết danh sách thì quay về đầu).
+    Câu tự gõ không có trong danh sách thì gợi ý từ đầu; không gợi ý lại câu vừa hỏi."""
+    asked = asked.strip()
+    start = questions.index(asked) + 1 if asked in questions else 0
+    ordered = list(questions[start:]) + list(questions[:start])
+    return [q for q in ordered if q != asked][:limit]
+
+
 def example_actions(questions: Sequence[str]) -> list[dict[str, Any]]:
-    """Mỗi câu hỏi mẫu là một nút dưới tin nhắn chào; bấm nút thì gửi đúng câu đó (`payload["question"]`)."""
+    """Mỗi câu hỏi mẫu là một nút bấm; bấm nút thì gửi đúng câu đó (`payload["question"]`)."""
     return [{"name": EXAMPLE_ACTION, "payload": {"question": q}, "label": q} for q in questions]

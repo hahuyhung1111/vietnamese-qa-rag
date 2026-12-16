@@ -93,11 +93,12 @@ def test_example_questions_from_config_strips_and_falls_back():
     assert cv.example_questions({}, ("Mặc định?",)) == ["Mặc định?"]
 
 
-def test_demo_config_has_eight_example_questions():
+def test_demo_config_has_seven_example_questions():
     from src.runtime import load_config
 
     questions = cv.example_questions(load_config("configs/demo.yaml"), ())
-    assert len(questions) == 8 and all(q.endswith("?") or q == "Xin chào" for q in questions)
+    assert len(questions) == 7 and all(q.endswith("?") or q == "Xin chào" for q in questions)
+    assert not any("nghĩa vụ Công an" in q for q in questions)  # đáp án theo NĐ 129/2015 đã bị thay thế
     assert "Di chúc gồm nhiều trang thì có bắt buộc mỗi trang phải có chữ ký không?" in questions
 
 

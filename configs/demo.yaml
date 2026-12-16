@@ -52,15 +52,14 @@ small_talk:
 
 # Câu hỏi mẫu: tất cả hiện thành nút dưới tin nhắn chào; sau mỗi câu trả lời hiện 3 câu kế tiếp làm gợi ý.
 # Các câu lấy từ tập test, QLoRA trả lời đúng khi đánh giá (outputs/eval_rag/predictions_qlora_k5.jsonl):
-# Puerto Rico 0006-0013-0008, Viking 0001-0015-0005, Concorde 0001-0058-0005 (không có đáp án, QLoRA từ chối),
-# câu luật 54f2fe65... Ba câu luật cuối là chỗ QLoRA khác reader trích xuất: di chúc 3587f191... (QLoRA kết luận
+# Puerto Rico 0006-0013-0008, Viking 0001-0015-0005, Concorde 0001-0058-0005 (không có đáp án, QLoRA từ chối).
+# Ba câu luật là chỗ QLoRA khác reader trích xuất: di chúc 3587f191... (QLoRA kết luận
 # "có", reader chép khoản quy định), Học viện Tư pháp 8fbd61bb... (QLoRA lọc danh sách, reader từ chối),
 # công chứng viên nữ d3f01be8... (QLoRA "có", reader từ chối).
 example_questions:
   - "Xin chào"
   - "Tình hình chính trị của Puerto Rico kể từ năm 1952 bị chia thành bao nhiêu phe chính?"
   - "Những chiến binh Viking đã tấn công Paris lần đầu vào lúc nào?"
-  - "Thời gian đi nghĩa vụ Công an là bao lâu?"
   - "Đại sứ quán Pháp ở Hoa Kỳ tọa lạc kế quảng trường gì?"
   - "Di chúc gồm nhiều trang thì có bắt buộc mỗi trang phải có chữ ký không?"
   - "Ngoài Học viện Tư pháp thì còn có tổ chức nào bồi dưỡng nghiệp vụ công chứng hàng năm không?"

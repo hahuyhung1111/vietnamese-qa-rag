@@ -61,3 +61,47 @@ def test_vietnamese_translation_shipped_for_default_locale():
     for name in ("vi-VN.json", "en-US.json"):  # trình duyệt tiếng Anh cũng thấy giao diện tiếng Việt
         data = json.loads((ui / name).read_text(encoding="utf-8"))
         assert data["chat"]["input"]["placeholder"] == "Nhập câu hỏi tiếng Việt..."
+
+
+class _FakeClock:
+    """Đồng hồ giả: `sleep` chỉ cộng thời gian, không chờ thật."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def test_wait_for_dns_returns_true_once_host_resolves():
+    clock, calls = _FakeClock(), []
+
+    def resolve(host):
+        calls.append(host)
+        if clock.now < 200:  # trycloudflare: DNS có thể lên chậm vài phút
+            raise OSError("Name or service not known")
+        return "104.16.230.132"
+
+    ok = rd.wait_for_dns("abc.trycloudflare.com", timeout=600, interval=10, resolve=resolve,
+                               sleep=clock.sleep, clock=clock.time, log=lambda *_: None)
+    assert ok is True
+    assert 200 <= clock.now < 600 and set(calls) == {"abc.trycloudflare.com"}
+
+
+def test_wait_for_dns_gives_up_after_timeout():
+    clock = _FakeClock()
+
+    def resolve(host):
+        raise OSError("Name or service not known")
+
+    ok = rd.wait_for_dns("abc.trycloudflare.com", timeout=120, interval=10, resolve=resolve,
+                               sleep=clock.sleep, clock=clock.time, log=lambda *_: None)
+    assert ok is False and 120 <= clock.now <= 130
+
+
+def test_tunnel_host_strips_scheme_and_path():
+    assert rd.tunnel_host("https://jon-came-releases-flag.trycloudflare.com/") == \
+        "jon-came-releases-flag.trycloudflare.com"

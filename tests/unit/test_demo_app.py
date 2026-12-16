@@ -394,3 +394,46 @@ def test_real_extractive_reader_defaults_to_generation_config_checkpoint(monkeyp
     app.make_reader_factory(cfg)("extractive")
     gen = load_config(cfg["generation_config"])
     assert calls[0][0] == app.ROOT / gen["extractive"]["checkpoint_dir"]
+
+
+def test_zero_shot_mode_disables_adapter_on_shared_generator():
+    import contextlib
+    import threading
+
+    events = []
+
+    class _FakePeftModel:
+        @contextlib.contextmanager
+        def disable_adapter(self):
+            events.append("disable_enter")
+            try:
+                yield
+            finally:
+                events.append("disable_exit")
+
+    class _FakeGen:
+        model = _FakePeftModel()
+
+        def answer(self, question, contexts):
+            events.append("answer")
+            return {"answer": "ok [1].", "cited_ids": [contexts[0]["id"]]}
+
+    lock = threading.Lock()
+    gen = _FakeGen()
+    ctx = [{"id": "c1", "text": "t", "title": "T"}]
+
+    qlora_reader = app._AdapterModeReader(gen, use_adapter=True, lock=lock)
+    qlora_reader.answer("Hỏi?", ctx)
+    assert events == ["answer"]
+
+    events.clear()
+    zs_reader = app._AdapterModeReader(gen, use_adapter=False, lock=lock)
+    zs_reader.answer("Hỏi?", ctx)
+    assert events == ["disable_enter", "answer", "disable_exit"]
+
+
+def test_demo_backend_accepts_zero_shot_reader_mode():
+    backend = _backend(reader_factory=Recorder(lambda mode: MockGenerativeReader()))
+    result = backend.ask(QUESTION, "all", "bm25", "zero_shot", 3)
+    assert result["error"] is None and result["settings"]["reader_mode"] == "zero_shot"
+    assert backend.reader_factory.calls == [("zero_shot",)]

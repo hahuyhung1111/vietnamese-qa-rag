@@ -37,7 +37,7 @@ from src.runtime import load_config, load_jsonl, validate_corpus_chunk, validate
 ROOT = Path(__file__).resolve().parents[2]
 
 DOMAINS = ("all", "wiki", "law", "edu")
-READER_MODES = ("generative", "extractive")
+READER_MODES = ("generative", "zero_shot", "extractive")
 LATENCY_TARGET_SEC = 15.0
 DEFAULT_EMPTY_QUESTION_MESSAGE = "Vui lòng nhập câu hỏi tiếng Việt hợp lệ."
 EXAMPLE_QUESTIONS = (
@@ -80,21 +80,45 @@ def make_retriever_factory(config: Mapping[str, Any]) -> RetrieverFactory:
 default_retriever_factory = make_retriever_factory({})
 
 
+class _AdapterModeReader:
+    """Dùng chung một `RAGGenerator` trên GPU cho `generative` (bật LoRA) và `zero_shot` (tắt LoRA)."""
+
+    def __init__(self, generator: Any, *, use_adapter: bool, lock: threading.Lock) -> None:
+        self.generator = generator
+        self.use_adapter = use_adapter
+        self.lock = lock
+
+    def answer(self, question: str, contexts: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        with self.lock:
+            if not self.use_adapter and hasattr(self.generator.model, "disable_adapter"):
+                with self.generator.model.disable_adapter():
+                    return self.generator.answer(question, contexts)
+            return self.generator.answer(question, contexts)
+
+
 def make_reader_factory(config: Mapping[str, Any]) -> ReaderFactory:
-    """Bộ trả lời thật: `RAGGenerator` (Qwen3-4B 4-bit, có/không adapter) hoặc `ExtractiveReader` của US2."""
+    """Bộ trả lời thật: `RAGGenerator` (Qwen3-4B 4-bit, bật/tắt LoRA dùng chung VRAM) hoặc `ExtractiveReader`."""
+    shared_gen: dict[str, Any] = {}
+    gen_lock = threading.Lock()
+
+    def _get_generator() -> Any:
+        with gen_lock:
+            if "gen" not in shared_gen:
+                import torch
+
+                if not torch.cuda.is_available():
+                    raise RuntimeError("Qwen3-4B 4-bit cần GPU CUDA")
+                from src.generation.generator import RAGGenerator
+
+                gen_cfg = load_config(_resolve(config["generation_config"]))
+                if config.get("adapter_dir"):
+                    gen_cfg["lora"]["adapter_dir"] = str(config["adapter_dir"])
+                shared_gen["gen"] = RAGGenerator(gen_cfg, use_lora_adapter=bool(config.get("use_lora_adapter", False)))
+            return shared_gen["gen"]
 
     def factory(mode: str) -> Any:
-        if mode == "generative":
-            import torch
-
-            if not torch.cuda.is_available():
-                raise RuntimeError("Qwen3-4B 4-bit cần GPU CUDA")
-            from src.generation.generator import RAGGenerator
-
-            gen_cfg = load_config(_resolve(config["generation_config"]))
-            if config.get("adapter_dir"):
-                gen_cfg["lora"]["adapter_dir"] = str(config["adapter_dir"])
-            return RAGGenerator(gen_cfg, use_lora_adapter=bool(config.get("use_lora_adapter", False)))
+        if mode in ("generative", "zero_shot"):
+            return _AdapterModeReader(_get_generator(), use_adapter=(mode == "generative"), lock=gen_lock)
         from src.qa.reader import ExtractiveReader
 
         gen_cfg = load_config(_resolve(config["generation_config"]))
@@ -113,7 +137,7 @@ def _mock_retriever(chunks: list[dict[str, Any]]) -> Any:
 def _mock_reader(mode: str) -> Any:
     from tests.mocks import MockExtractiveReader, MockGenerativeReader
 
-    return MockGenerativeReader() if mode == "generative" else MockExtractiveReader()
+    return MockGenerativeReader() if mode in ("generative", "zero_shot") else MockExtractiveReader()
 
 
 # ---------------------------------------------------------------- xử lý câu hỏi

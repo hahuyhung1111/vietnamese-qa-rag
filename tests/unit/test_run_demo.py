@@ -181,3 +181,14 @@ def test_wait_for_dns_respects_initial_delay():
     ok = rd.wait_for_dns("ok.trycloudflare.com", initial_delay=10, resolve=resolve,
                          sleep=clock.sleep, clock=clock.time, log=lambda *_: None)
     assert ok is True and seen_times == [10.0]
+
+
+def test_open_tunnel_prefers_ngrok_when_authtoken_is_set(monkeypatch, capsys):
+    called = []
+    monkeypatch.setenv("NGROK_AUTHTOKEN", "fake-token")
+    monkeypatch.setattr(rd, "_open_ngrok_tunnel", lambda port, token: called.append((port, token)) or "https://abc.ngrok-free.app")
+
+    rd._open_tunnel(7860)
+    out = capsys.readouterr().out
+    assert called == [(7860, "fake-token")]
+    assert "Link công khai SẴN SÀNG (ngrok): https://abc.ngrok-free.app" in out

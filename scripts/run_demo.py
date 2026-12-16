@@ -168,11 +168,32 @@ def wait_for_http(
             sleep(interval)
 
 
+def _open_ngrok_tunnel(port: int, token: str) -> str:
+    """Mở đường hầm ngrok bằng `NGROK_AUTHTOKEN` (link sẵn sàng ngay sau ~2 giây, không cần chờ DNS)."""
+    from pyngrok import ngrok
+
+    ngrok.set_auth_token(token)
+    tunnel = ngrok.connect(port, "http")
+    return str(tunnel.public_url)
+
+
 def _open_tunnel(port: int) -> None:
+    ngrok_token = os.environ.get("NGROK_AUTHTOKEN", "").strip()
+    if ngrok_token:
+        try:
+            url = _open_ngrok_tunnel(port, ngrok_token)
+            print(f"[demo] Link công khai SẴN SÀNG (ngrok): {url}", flush=True)
+            return
+        except ImportError:
+            print("[demo] Có NGROK_AUTHTOKEN nhưng chưa cài pyngrok (`pip install pyngrok`) -> dùng Cloudflare.",
+                  file=sys.stderr, flush=True)
+        except Exception as exc:
+            print(f"[demo] Mở ngrok thất bại ({exc}) -> chuyển sang Cloudflare.", file=sys.stderr, flush=True)
+
     try:
         from pycloudflared import try_cloudflare
     except ImportError:
-        print("[demo] share=true cần gói pycloudflared: pip install pycloudflared", file=sys.stderr)
+        print("[demo] share=true cần gói pycloudflared hoặc pyngrok", file=sys.stderr)
         return
     url = try_cloudflare(port=port).tunnel
     print(f"[demo] Đã tạo link {url}, chờ 10s rồi kiểm tra DNS qua Cloudflare 1.1.1.1...", flush=True)

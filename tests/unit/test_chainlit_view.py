@@ -93,8 +93,22 @@ def test_example_questions_from_config_strips_and_falls_back():
     assert cv.example_questions({}, ("Mặc định?",)) == ["Mặc định?"]
 
 
-def test_demo_config_has_five_example_questions():
+def test_demo_config_has_eight_example_questions():
     from src.runtime import load_config
 
     questions = cv.example_questions(load_config("configs/demo.yaml"), ())
-    assert len(questions) == 5 and all(q.endswith("?") or q == "Xin chào" for q in questions)
+    assert len(questions) == 8 and all(q.endswith("?") or q == "Xin chào" for q in questions)
+    assert "Di chúc gồm nhiều trang thì có bắt buộc mỗi trang phải có chữ ký không?" in questions
+
+
+def test_follow_up_questions_continue_after_the_asked_one():
+    qs = ["A?", "B?", "C?", "D?", "E?"]
+    assert cv.follow_up_questions(qs, "B?", limit=3) == ["C?", "D?", "E?"]
+    assert cv.follow_up_questions(qs, "D?", limit=3) == ["E?", "A?", "B?"]  # hết danh sách thì quay về đầu
+
+
+def test_follow_up_questions_for_typed_question_start_from_top():
+    qs = ["A?", "B?", "C?", "D?"]
+    assert cv.follow_up_questions(qs, "Câu tự gõ?", limit=3) == ["A?", "B?", "C?"]
+    assert cv.follow_up_questions(qs, "  B?  ", limit=10) == ["C?", "D?", "A?"]  # không gợi ý lại câu vừa hỏi
+    assert cv.follow_up_questions([], "A?", limit=3) == []

@@ -14,7 +14,8 @@ Mỗi câu hỏi:
 Miền, bộ truy hồi, chế độ trả lời và top_k chỉnh ở bảng tùy chọn cạnh ô nhập (`cl.ChatSettings`).
 Câu giao tiếp (chào, cảm ơn, hỏi chatbot là ai; mẫu trong `small_talk` của `configs/demo.yaml`) được đáp ngay,
 không hiện bước truy hồi.
-Câu hỏi mẫu (`example_questions` trong `configs/demo.yaml`) hiện thành nút dưới tin nhắn chào; bấm là hỏi.
+Câu hỏi mẫu (`example_questions` trong `configs/demo.yaml`) hiện thành nút dưới tin nhắn chào; bấm là hỏi. Sau mỗi
+câu trả lời hiện thêm `follow_up_count` câu mẫu kế tiếp làm gợi ý (bỏ câu giao tiếp như "Xin chào").
 `DEMO_AUTO_ASK=1`: tự hỏi câu mẫu đầu tiên khi mở trang (dùng khi chụp màn hình); `DEMO_AUTO_ASK=<câu>`: hỏi câu đó.
 """
 
@@ -45,6 +46,14 @@ CONFIG = load_config(os.environ.get("DEMO_CONFIG", str(ROOT / "configs" / "demo.
                      [o for o in os.environ.get("DEMO_OVERRIDES", "").split("\n") if o.strip()])
 set_seed(int(CONFIG["experiment"]["seed"]))
 BACKEND = create_backend_from_config(CONFIG)
+EXAMPLES = view.example_questions(CONFIG, EXAMPLE_QUESTIONS)
+FOLLOW_UP_POOL = [q for q in EXAMPLES if BACKEND.small_talk_reply(q) is None]  # gợi ý chỉ gồm câu hỏi thật
+FOLLOW_UP_COUNT = int(CONFIG.get("follow_up_count", 3))
+
+
+def _follow_up_actions(question: str) -> list:
+    return [cl.Action(**a) for a in view.example_actions(
+        view.follow_up_questions(FOLLOW_UP_POOL, question, FOLLOW_UP_COUNT))]
 
 
 def _settings_widgets() -> list:
@@ -64,7 +73,7 @@ async def _answer(question: str) -> None:
     s = cl.user_session.get("settings") or dict(BACKEND.defaults)
     if BACKEND.small_talk_reply(question) is not None:  # câu chào/cảm ơn: đáp ngay, không hiện bước truy hồi
         result = BACKEND.ask(question, s["domain_filter"], s["retriever_mode"], s["reader_mode"], s["top_k"])
-        await cl.Message(content=view.answer_markdown(result)).send()
+        await cl.Message(content=view.answer_markdown(result), actions=_follow_up_actions(question)).send()
         return
     async with cl.Step(name="Truy hồi tài liệu", type="retrieval", show_input=False) as step:
         turn = await cl.make_async(BACKEND.begin)(question, s["domain_filter"], s["retriever_mode"],
@@ -77,7 +86,8 @@ async def _answer(question: str) -> None:
     result = turn.result
     elements = [cl.Text(name=e["name"], content=e["content"], display=e["display"])
                 for e in view.source_elements(result)]
-    await cl.Message(content=view.answer_markdown(result), elements=elements).send()
+    await cl.Message(content=view.answer_markdown(result), elements=elements,
+                     actions=_follow_up_actions(question)).send()
 
 
 @cl.on_chat_start
@@ -85,7 +95,7 @@ async def on_chat_start() -> None:
     """Mở phiên chat: gửi bảng cài đặt, lưu cài đặt mặc định và tin nhắn chào; `DEMO_AUTO_ASK` để tự hỏi thử."""
     settings = await cl.ChatSettings(_settings_widgets()).send()
     cl.user_session.set("settings", {**BACKEND.defaults, **settings})
-    actions = [cl.Action(**a) for a in view.example_actions(view.example_questions(CONFIG, EXAMPLE_QUESTIONS))]
+    actions = [cl.Action(**a) for a in view.example_actions(EXAMPLES)]
     await cl.Message(content=view.welcome_markdown(BACKEND.mock_components), actions=actions).send()
     auto = os.environ.get("DEMO_AUTO_ASK", "")
     if auto:

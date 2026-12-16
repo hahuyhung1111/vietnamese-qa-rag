@@ -20,6 +20,7 @@ Mở http://127.0.0.1:<server_port> (mặc định 7860).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import socket
 import subprocess
@@ -27,6 +28,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,12 +77,32 @@ def tunnel_host(url: str) -> str:
     return urlparse(url).hostname or url
 
 
+def _resolve_host_doh(host: str) -> str:
+    """Phân giải DNS qua Cloudflare DoH (1.1.1.1) để tránh cache NXDOMAIN của DNS nội bộ Kaggle/Colab."""
+    req = Request(
+        f"https://cloudflare-dns.com/dns-query?name={host}&type=A",
+        headers={"Accept": "application/dns-json"},
+    )
+    try:
+        with urlopen(req, timeout=5) as resp:  # noqa: S310 (URL cố định tới cloudflare-dns.com)
+            payload = json.loads(resp.read().decode("utf-8"))
+    except OSError:
+        return socket.gethostbyname(host)
+    if payload.get("Status") == 0:
+        for answer in payload.get("Answer") or ():
+            data = answer.get("data")
+            if data:
+                return str(data)
+    raise OSError(f"DNS chưa sẵn sàng (Status={payload.get('Status')})")
+
+
 def wait_for_dns(
     host: str,
     *,
     timeout: float = DNS_TIMEOUT_SEC,
     interval: float = DNS_INTERVAL_SEC,
-    resolve: Callable[[str], str] = socket.gethostbyname,
+    initial_delay: float = 0.0,
+    resolve: Callable[[str], str] = _resolve_host_doh,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     log: Callable[[str], None] = print,
@@ -91,6 +113,8 @@ def wait_for_dns(
     DNS_PROBE_FINISHED_NXDOMAIN. Trả True khi đã phân giải được, False khi hết thời gian.
     """
     start = clock()
+    if initial_delay > 0:
+        sleep(initial_delay)
     while True:
         try:
             resolve(host)
@@ -103,6 +127,47 @@ def wait_for_dns(
             sleep(interval)
 
 
+SERVER_TIMEOUT_SEC = 600  # Chainlit nạp kho 121.234 đoạn trước khi mở cổng
+
+
+def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
+    """True nếu đã có tiến trình nghe ở `host:port` (ví dụ một Chainlit khác đang chạy nền)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(1.0)
+        return s.connect_ex((host, port)) == 0
+
+
+def _http_status(url: str) -> int:
+    with urlopen(url, timeout=5) as resp:  # noqa: S310 (chỉ gọi 127.0.0.1)
+        return int(resp.status)
+
+
+def wait_for_http(
+    url: str,
+    *,
+    timeout: float = SERVER_TIMEOUT_SEC,
+    interval: float = 5,
+    fetch: Callable[[str], int] = _http_status,
+    alive: Callable[[], bool] = lambda: True,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    log: Callable[[str], None] = print,
+) -> bool:
+    """Chờ tới khi server ở `url` trả lời (tối đa `timeout` giây). Trả False nếu hết giờ hoặc tiến trình server
+    đã thoát (`alive()` False), để không mở đường hầm tới một cổng không có ai phục vụ (lỗi 502)."""
+    start = clock()
+    while True:
+        try:
+            fetch(url)
+            return True
+        except OSError:
+            waited = clock() - start
+            if not alive() or waited >= timeout:
+                return False
+            log(f"[demo] Chainlit đang khởi động ({waited:.0f}s)...")
+            sleep(interval)
+
+
 def _open_tunnel(port: int) -> None:
     try:
         from pycloudflared import try_cloudflare
@@ -110,21 +175,32 @@ def _open_tunnel(port: int) -> None:
         print("[demo] share=true cần gói pycloudflared: pip install pycloudflared", file=sys.stderr)
         return
     url = try_cloudflare(port=port).tunnel
-    print(f"[demo] Đã tạo link {url}, đang chờ DNS (có thể mất vài phút)", flush=True)
-    if wait_for_dns(tunnel_host(url), log=lambda msg: print(msg, flush=True)):
+    print(f"[demo] Đã tạo link {url}, chờ 10s rồi kiểm tra DNS qua Cloudflare 1.1.1.1...", flush=True)
+    if wait_for_dns(tunnel_host(url), initial_delay=10, log=lambda msg: print(msg, flush=True)):
         print(f"[demo] Link công khai SẴN SÀNG: {url}", flush=True)
     else:
         print(f"[demo] Sau {DNS_TIMEOUT_SEC // 60} phút link vẫn chưa có DNS: bấm Stop rồi chạy lại ô này để lấy "
-              f"link mới. Link: {url}", flush=True)
+              f"link mới (hoặc thử mở trực tiếp link trên trình duyệt). Link: {url}", flush=True)
 
 
 def run_chainlit(config_path: Path, overrides: Sequence[str], config: dict) -> int:
     port = int(config.get("server_port", 7860))
+    if port_in_use(port):
+        print(f"[demo] LỖI: cổng {port} đang có tiến trình khác (thường là một Chainlit chạy nền từ ô khác). Tắt nó "
+              "trước (ví dụ `demo.terminate()`, hoặc Restart phiên) rồi chạy lại ô này.", file=sys.stderr, flush=True)
+        return 1
     cmd, env = chainlit_command(config_path, overrides, port=port)
     print(f"[demo] Chainlit: http://127.0.0.1:{port}", flush=True)
     proc = subprocess.Popen(cmd, env=env, cwd=str(ROOT))
     try:
         if config.get("share"):
+            ready = wait_for_http(f"http://127.0.0.1:{port}", alive=lambda: proc.poll() is None,
+                                  log=lambda msg: print(msg, flush=True))
+            if not ready:
+                print("[demo] LỖI: Chainlit không khởi động được (xem log phía trên), không mở link.",
+                      file=sys.stderr, flush=True)
+                proc.terminate()
+                return proc.wait() or 1
             _open_tunnel(port)
         return proc.wait()
     except KeyboardInterrupt:

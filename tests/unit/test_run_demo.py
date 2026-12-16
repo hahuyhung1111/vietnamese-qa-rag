@@ -105,3 +105,79 @@ def test_wait_for_dns_gives_up_after_timeout():
 def test_tunnel_host_strips_scheme_and_path():
     assert rd.tunnel_host("https://jon-came-releases-flag.trycloudflare.com/") == \
         "jon-came-releases-flag.trycloudflare.com"
+
+
+def test_wait_for_http_returns_true_once_server_answers():
+    clock, calls = _FakeClock(), []
+
+    def fetch(url):
+        calls.append(url)
+        if clock.now < 40:  # Chainlit còn đang nạp kho tài liệu
+            raise OSError("Connection refused")
+        return 200
+
+    ok = rd.wait_for_http("http://127.0.0.1:7860", timeout=300, interval=5, fetch=fetch, alive=lambda: True,
+                          sleep=clock.sleep, clock=clock.time, log=lambda *_: None)
+    assert ok is True and 40 <= clock.now < 300 and set(calls) == {"http://127.0.0.1:7860"}
+
+
+def test_wait_for_http_stops_when_server_process_died():
+    clock = _FakeClock()
+
+    def fetch(url):
+        raise OSError("Connection refused")
+
+    ok = rd.wait_for_http("http://127.0.0.1:7860", timeout=300, interval=5, fetch=fetch,
+                          alive=lambda: clock.now < 20, sleep=clock.sleep, clock=clock.time, log=lambda *_: None)
+    assert ok is False and clock.now < 30
+
+
+def test_port_in_use_detects_listening_socket():
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        assert rd.port_in_use(port) is True
+    assert rd.port_in_use(port) is False
+
+
+def test_resolve_host_doh_parses_cloudflare_json_and_raises_on_nxdomain(monkeypatch):
+    import io
+    import json
+
+    class _FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(
+        rd,
+        "urlopen",
+        lambda req, timeout=5: _FakeResp(json.dumps({"Status": 0, "Answer": [{"data": "104.16.1.1"}]}).encode()),
+    )
+    assert rd._resolve_host_doh("ok.trycloudflare.com") == "104.16.1.1"
+
+    monkeypatch.setattr(
+        rd,
+        "urlopen",
+        lambda req, timeout=5: _FakeResp(json.dumps({"Status": 3}).encode()),
+    )
+    with pytest.raises(OSError):
+        rd._resolve_host_doh("missing.trycloudflare.com")
+
+
+def test_wait_for_dns_respects_initial_delay():
+    clock = _FakeClock()
+    seen_times = []
+
+    def resolve(host):
+        seen_times.append(clock.now)
+        return "104.16.1.1"
+
+    ok = rd.wait_for_dns("ok.trycloudflare.com", initial_delay=10, resolve=resolve,
+                         sleep=clock.sleep, clock=clock.time, log=lambda *_: None)
+    assert ok is True and seen_times == [10.0]

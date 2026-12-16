@@ -14,6 +14,7 @@ Mỗi câu hỏi:
 Miền, bộ truy hồi, chế độ trả lời và top_k chỉnh ở bảng tùy chọn cạnh ô nhập (`cl.ChatSettings`).
 Câu giao tiếp (chào, cảm ơn, hỏi chatbot là ai; mẫu trong `small_talk` của `configs/demo.yaml`) được đáp ngay,
 không hiện bước truy hồi.
+Câu hỏi mẫu (`example_questions` trong `configs/demo.yaml`) hiện thành nút dưới tin nhắn chào; bấm là hỏi.
 `DEMO_AUTO_ASK=1`: tự hỏi câu mẫu đầu tiên khi mở trang (dùng khi chụp màn hình); `DEMO_AUTO_ASK=<câu>`: hỏi câu đó.
 """
 
@@ -84,12 +85,21 @@ async def on_chat_start() -> None:
     """Mở phiên chat: gửi bảng cài đặt, lưu cài đặt mặc định và tin nhắn chào; `DEMO_AUTO_ASK` để tự hỏi thử."""
     settings = await cl.ChatSettings(_settings_widgets()).send()
     cl.user_session.set("settings", {**BACKEND.defaults, **settings})
-    await cl.Message(content=view.welcome_markdown(BACKEND.mock_components)).send()
+    actions = [cl.Action(**a) for a in view.example_actions(view.example_questions(CONFIG, EXAMPLE_QUESTIONS))]
+    await cl.Message(content=view.welcome_markdown(BACKEND.mock_components), actions=actions).send()
     auto = os.environ.get("DEMO_AUTO_ASK", "")
     if auto:
         question = EXAMPLE_QUESTIONS[0] if auto == "1" else auto
         await cl.Message(content=question, type="user_message").send()
         await _answer(question)
+
+
+@cl.action_callback(view.EXAMPLE_ACTION)
+async def on_example(action: cl.Action) -> None:
+    """Bấm nút câu hỏi mẫu: hiện câu hỏi như người dùng gõ rồi trả lời. Nút vẫn giữ để bấm lại."""
+    question = str(action.payload["question"])
+    await cl.Message(content=question, type="user_message").send()
+    await _answer(question)
 
 
 @cl.on_settings_update

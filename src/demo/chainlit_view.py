@@ -77,3 +77,18 @@ def welcome_markdown(mock_components: Sequence[str]) -> str:
         text += (f"\n\n> **Chế độ giả lập:** {', '.join(mock_components)} đang dùng bản giả lập trong "
                  "`tests/mocks.py`.")
     return text
+
+
+EXAMPLE_ACTION = "ask_example"
+
+
+def example_questions(config: Mapping[str, Any], default: Sequence[str]) -> list[str]:
+    """Câu hỏi mẫu hiện thành nút bấm: `example_questions` trong config (bỏ khoảng trắng và câu rỗng), không có thì
+    dùng `default`."""
+    raw = config.get("example_questions") or default
+    return [q.strip() for q in raw if isinstance(q, str) and q.strip()]
+
+
+def example_actions(questions: Sequence[str]) -> list[dict[str, Any]]:
+    """Mỗi câu hỏi mẫu là một nút dưới tin nhắn chào; bấm nút thì gửi đúng câu đó (`payload["question"]`)."""
+    return [{"name": EXAMPLE_ACTION, "payload": {"question": q}, "label": q} for q in questions]

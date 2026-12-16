@@ -22,6 +22,7 @@ và `chainlit_app.py` (nối vào Chainlit).
 
 from __future__ import annotations
 
+import threading
 import time
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
@@ -166,6 +167,11 @@ class DemoBackend:
         self.mock_components = list(mock_components)  # thành phần giả lập từ lúc khởi động (kho tài liệu)
         self.clock = clock
         self._components: dict[tuple, tuple[Any, str | None, str | None]] = {}
+        # Một khóa cho mỗi thành phần: Chainlit chạy mỗi lượt hỏi trên một luồng riêng, và lượt bị Stop vẫn nạp tiếp
+        # ngầm. Không có khóa, lượt sau nạp thêm một bản song song; hai lần nạp transformers cùng lúc để lại trọng số
+        # rỗng ("Cannot copy out of meta tensor"). Thành phần khác khóa vẫn nạp song song được.
+        self._component_locks: dict[tuple, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
         self._particles = {_normalize_talk(p) for p in small_talk_particles}
         self._small_talk = {self._strip_particles(_normalize_talk(pattern)): str(group["reply"])
                             for group in small_talk for pattern in group["patterns"]}
@@ -191,15 +197,19 @@ class DemoBackend:
 
     def _component(self, key: tuple, label: str, build: Callable[[], Any], mock: Callable[[], Any],
                    notices: list[str], mocks: list[str]) -> Any:
-        if key not in self._components:
-            try:
-                self._components[key] = (build(), None, None)
-            except Exception as err:  # thiếu mô-đun, thiếu GPU, lỗi tải mô hình...
-                reason = f"{type(err).__name__}: {err}"
-                if not self.use_mock_fallback:
-                    raise ComponentError(f"Không nạp được {label}: {reason}") from err
-                self._components[key] = (mock(), f"{label}: dùng bản giả lập trong tests/mocks.py ({reason})", label)
-        component, notice, mock_label = self._components[key]
+        with self._locks_guard:
+            lock = self._component_locks.setdefault(key, threading.Lock())
+        with lock:  # luồng đến sau chờ luồng đang nạp xong rồi dùng lại kết quả
+            if key not in self._components:
+                try:
+                    self._components[key] = (build(), None, None)
+                except Exception as err:  # thiếu mô-đun, thiếu GPU, lỗi tải mô hình...
+                    reason = f"{type(err).__name__}: {err}"
+                    if not self.use_mock_fallback:
+                        raise ComponentError(f"Không nạp được {label}: {reason}") from err
+                    self._components[key] = (mock(), f"{label}: dùng bản giả lập trong tests/mocks.py ({reason})",
+                                             label)
+            component, notice, mock_label = self._components[key]
         if notice:
             notices.append(notice)
         if mock_label:

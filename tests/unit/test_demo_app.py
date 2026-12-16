@@ -220,6 +220,49 @@ def test_components_are_cached_per_mode_and_domain():
     assert len(backend.retriever_factory.calls) == 2
 
 
+def test_concurrent_questions_load_reader_once():
+    # Người dùng bấm Stop rồi hỏi lại khi Qwen còn đang nạp: Chainlit chạy hai lượt trên hai luồng. Lượt sau phải chờ
+    # lượt đầu nạp xong rồi dùng lại; hai lần nạp song song làm hỏng mô hình ("Cannot copy out of meta tensor").
+    import threading
+    import time
+
+    def slow_reader(mode):
+        time.sleep(0.2)
+        return MockGenerativeReader()
+
+    backend = _backend(reader_factory=Recorder(slow_reader))
+    barrier = threading.Barrier(2)
+    results = []
+
+    def ask():
+        barrier.wait()
+        results.append(backend.ask(QUESTION, "all", "bm25", "generative", 3))
+
+    threads = [threading.Thread(target=ask) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(backend.reader_factory.calls) == 1
+    assert len(results) == 2 and all(r["error"] is None for r in results)
+
+
+def test_failed_load_is_retried_on_next_question():
+    # Lần nạp lỗi không được giữ lại (và không giữ khóa): câu hỏi sau thử nạp lại.
+    attempts = []
+
+    def flaky_reader(mode):
+        attempts.append(mode)
+        if len(attempts) == 1:
+            raise RuntimeError("CUDA out of memory")
+        return MockGenerativeReader()
+
+    backend = _backend(reader_factory=flaky_reader)
+    assert backend.ask(QUESTION, "all", "bm25", "generative", 3)["error"]
+    assert backend.ask(QUESTION, "all", "bm25", "generative", 3)["error"] is None
+    assert len(attempts) == 2
+
+
 def test_latency_excludes_one_time_loading():
     # Đồng hồ chỉ được gọi hai lần quanh truy hồi + trả lời, không tính lúc nạp mô hình.
     backend = _backend(clock=_clock(100.0, 101.0))

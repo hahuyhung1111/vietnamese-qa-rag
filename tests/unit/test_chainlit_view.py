@@ -77,3 +77,24 @@ def test_answer_markdown_small_talk_is_just_the_reply():
 def test_welcome_message_mentions_mock_components():
     assert "giả lập" in cv.welcome_markdown(["kho tài liệu"])
     assert "giả lập" not in cv.welcome_markdown([])
+
+
+# ---------------------------------------------------------------- câu hỏi mẫu bấm sẵn
+def test_example_actions_one_button_per_question():
+    actions = cv.example_actions(["Câu một?", "Câu hai?"])
+    assert [a["label"] for a in actions] == ["Câu một?", "Câu hai?"]
+    assert [a["payload"] for a in actions] == [{"question": "Câu một?"}, {"question": "Câu hai?"}]
+    assert all(a["name"] == cv.EXAMPLE_ACTION for a in actions)
+
+
+def test_example_questions_from_config_strips_and_falls_back():
+    assert cv.example_questions({"example_questions": ["  Câu một?  ", "", "Câu hai?"]}, ("Mặc định?",)) == [
+        "Câu một?", "Câu hai?"]
+    assert cv.example_questions({}, ("Mặc định?",)) == ["Mặc định?"]
+
+
+def test_demo_config_has_five_example_questions():
+    from src.runtime import load_config
+
+    questions = cv.example_questions(load_config("configs/demo.yaml"), ())
+    assert len(questions) == 5 and all(q.endswith("?") or q == "Xin chào" for q in questions)

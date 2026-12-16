@@ -50,6 +50,16 @@ small_talk:
   - patterns: ["tạm biệt", "bye", "bai", "goodbye"]
     reply: "Tạm biệt bạn! Hẹn gặp lại."
 
+# Câu hỏi mẫu hiện thành nút bấm dưới tin nhắn chào. Các câu lấy từ tập test, QLoRA trả lời đúng khi đánh giá
+# (outputs/eval_rag/predictions_qlora_k5.jsonl): Puerto Rico 0006-0013-0008, Viking 0001-0015-0005,
+# Concorde 0001-0058-0005 (không có đáp án, QLoRA từ chối), câu luật 54f2fe65...
+example_questions:
+  - "Xin chào"
+  - "Tình hình chính trị của Puerto Rico kể từ năm 1952 bị chia thành bao nhiêu phe chính?"
+  - "Những chiến binh Viking đã tấn công Paris lần đầu vào lúc nào?"
+  - "Thời gian đi nghĩa vụ Công an là bao lâu?"
+  - "Đại sứ quán Pháp ở Hoa Kỳ tọa lạc kế quảng trường gì?"
+
 share: false
 server_port: 7860
 use_mock_fallback: false            # true: dùng tests/mocks.py thay cho kho và mô hình thật

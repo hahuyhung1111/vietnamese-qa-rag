@@ -170,10 +170,11 @@ def wait_for_http(
 
 def _open_ngrok_tunnel(port: int, token: str) -> str:
     """Mở đường hầm ngrok bằng `NGROK_AUTHTOKEN` (link sẵn sàng ngay sau ~2 giây, không cần chờ DNS)."""
-    from pyngrok import ngrok
+    from pyngrok import conf, ngrok
 
-    ngrok.set_auth_token(token)
-    tunnel = ngrok.connect(port, "http")
+    ngrok.kill()  # tắt phiên ngrok cũ (nếu chạy lại ô) để tránh lỗi vượt giới hạn 1 phiên của gói miễn phí
+    cfg = conf.PyngrokConfig(auth_token=token)
+    tunnel = ngrok.connect(port, "http", pyngrok_config=cfg)
     return str(tunnel.public_url)
 
 
@@ -227,6 +228,9 @@ def run_chainlit(config_path: Path, overrides: Sequence[str], config: dict) -> i
     except KeyboardInterrupt:
         proc.terminate()
         return 0
+    finally:
+        if "pyngrok.ngrok" in sys.modules:
+            sys.modules["pyngrok.ngrok"].kill()
 
 
 def main(argv: Sequence[str] | None = None) -> int:

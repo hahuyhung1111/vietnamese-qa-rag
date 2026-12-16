@@ -21,9 +21,12 @@ from __future__ import annotations
 
 import argparse
 import os
+import socket
 import subprocess
 import sys
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
+from urllib.parse import urlparse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +66,43 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+DNS_TIMEOUT_SEC = 600  # trycloudflare có lúc 3-4 phút sau khi đường hầm kết nối mới có bản ghi DNS
+DNS_INTERVAL_SEC = 10
+
+
+def tunnel_host(url: str) -> str:
+    """Tên miền của link đường hầm (bỏ https:// và đường dẫn)."""
+    return urlparse(url).hostname or url
+
+
+def wait_for_dns(
+    host: str,
+    *,
+    timeout: float = DNS_TIMEOUT_SEC,
+    interval: float = DNS_INTERVAL_SEC,
+    resolve: Callable[[str], str] = socket.gethostbyname,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    log: Callable[[str], None] = print,
+) -> bool:
+    """Chờ tới khi `host` có bản ghi DNS (tối đa `timeout` giây, thử lại mỗi `interval` giây).
+
+    pycloudflared trả link ngay khi Cloudflare cấp tên, trước khi tên đó có DNS; mở link sớm sẽ gặp
+    DNS_PROBE_FINISHED_NXDOMAIN. Trả True khi đã phân giải được, False khi hết thời gian.
+    """
+    start = clock()
+    while True:
+        try:
+            resolve(host)
+            return True
+        except OSError:
+            waited = clock() - start
+            if waited >= timeout:
+                return False
+            log(f"[demo] Đang chờ DNS của link ({waited:.0f}s), CHƯA mở link...")
+            sleep(interval)
+
+
 def _open_tunnel(port: int) -> None:
     try:
         from pycloudflared import try_cloudflare
@@ -70,7 +110,12 @@ def _open_tunnel(port: int) -> None:
         print("[demo] share=true cần gói pycloudflared: pip install pycloudflared", file=sys.stderr)
         return
     url = try_cloudflare(port=port).tunnel
-    print(f"[demo] Link công khai tạm thời: {url}", flush=True)
+    print(f"[demo] Đã tạo link {url}, đang chờ DNS (có thể mất vài phút)", flush=True)
+    if wait_for_dns(tunnel_host(url), log=lambda msg: print(msg, flush=True)):
+        print(f"[demo] Link công khai SẴN SÀNG: {url}", flush=True)
+    else:
+        print(f"[demo] Sau {DNS_TIMEOUT_SEC // 60} phút link vẫn chưa có DNS: bấm Stop rồi chạy lại ô này để lấy "
+              f"link mới. Link: {url}", flush=True)
 
 
 def run_chainlit(config_path: Path, overrides: Sequence[str], config: dict) -> int:

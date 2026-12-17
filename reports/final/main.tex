@@ -18,6 +18,7 @@
 \usepackage{tabularx}
 \usepackage{multirow}
 \usepackage{amsmath}
+\usepackage{amssymb}
 \usepackage{xcolor}
 \usepackage{graphicx}
 \usepackage{tikz}
@@ -32,8 +33,8 @@ từ Extractive QA đến Retrieval-Augmented Generation}
 \author{
   Hà Huy Hưng \\ MSSV: 24022348 \And
   Nguyễn Bảo Duy \\ MSSV: 24022312 \And
-  Trần Trung Hiếu \\ MSSV: 24022330 \\[4pt]
-  \multicolumn{3}{c}{Trường Đại học Công nghệ, ĐHQGHN \quad Nhóm 8, Đề tài 10}
+  Trần Trung Hiếu \\ MSSV: 24022330 \AND
+  \normalfont Trường Đại học Công nghệ, ĐHQGHN \quad Nhóm 8, Đề tài 10
 }
 
 \begin{document}
@@ -41,20 +42,17 @@ từ Extractive QA đến Retrieval-Augmented Generation}
 
 % ======================================================================
 \begin{abstract}
-Chúng tôi xây dựng và so sánh hai hệ thống hỏi đáp tiếng Việt trên một kho tài liệu đa miền gồm Wikipedia và văn bản
-pháp luật (121.234 đoạn). Hệ thống thứ nhất là mô hình đọc hiểu trích xuất fine-tune từ PhoBERT và XLM-R trên
-UIT-ViQuAD 2.0, có xử lý câu hỏi không có đáp án. Hệ thống thứ hai là RAG: bộ truy hồi BM25, dense, hybrid và
-reranker kết hợp với Qwen3-4B lượng tử hóa 4-bit, trả lời kèm số nguồn [n]. Để giảm ảo giác, chúng tôi tinh chỉnh
-Qwen3-4B bằng QLoRA trên 6.000 mẫu có ngữ cảnh, trong đó 30\% là mẫu dạy từ chối. Trên tập test (500 câu
-Wikipedia và 500 câu luật, 5 đoạn truy hồi mỗi câu), QLoRA giảm tỉ lệ trả lời bừa ở câu không có đáp án từ 0,689
-xuống 0,199, tăng độ trung thực đo bằng NLI từ 0,633 lên 0,958, tăng EM/F1 trên câu Wikipedia có đáp án từ
-0,000/0,258 lên 0,393/0,522 (kiểu SQuAD 2.0 trên toàn tập: từ 0,094/0,274 lên 0,516/0,606) và giảm thời gian phản hồi trung bình từ 12,4 xuống 6,4 giây trên GPU T4. Đổi lại, mô hình từ chối nhầm
-nhiều hơn, rõ nhất ở miền luật (0,416 so với 0,056), tập trung ở câu hỏi có/không và các điều luật dài.
-Chấm tay 100 mẫu ghép cặp xác nhận tỉ lệ ảo giác trên câu đã trả lời giảm từ 38,6\% xuống 8,0\%.
-\cho{một câu kết quả truy hồi: Recall@10/MRR@10 của hybrid so với BM25 trên hai miền (TV2)}
-Trên đoạn cho sẵn, reader PhoBERT có tách từ đạt EM/F1 0,593/0,679 trên test ViQuAD 2.0, so với 0,511/0,601 của
-XLM-R. Dùng làm Extractive RAG, reader này nhanh nhất (0,17 giây/câu) và có EM/F1 trên câu có đáp án ngang QLoRA,
-nhưng trả lời bừa 0,444 và từ chối nhầm 0,670 câu luật.
+Chúng tôi xây dựng hai hệ thống hỏi đáp tiếng Việt trên kho tài liệu đa miền gồm Wikipedia và văn bản pháp luật
+(121.234 đoạn). Hệ thống thứ nhất fine-tune PhoBERT và XLM-R trên UIT-ViQuAD 2.0 để trích câu trả lời, có ngưỡng từ
+chối cho câu không có đáp án. Hệ thống thứ hai là RAG: bộ truy hồi (BM25, dense, hybrid RRF, reranker) kết hợp
+Qwen3-4B lượng tử hóa 4-bit, trả lời kèm số nguồn [n]; Qwen3-4B được tinh chỉnh bằng QLoRA trên 6.000 mẫu, trong đó
+30\% dạy mô hình từ chối. Hybrid RRF vượt BM25 ở cả hai miền (MRR@10 0,725 so với 0,667 ở Wikipedia, 0,733 so với
+0,644 ở miền luật), reranker đạt cao nhất (0,869 và 0,825). Trên đoạn cho sẵn, PhoBERT có tách từ đạt EM/F1
+0,593/0,679 trên test ViQuAD 2.0, so với 0,511/0,601 của XLM-R. Trên 1.000 câu test RAG, so với zero-shot, QLoRA giảm
+tỉ lệ trả lời bừa từ 0,689 xuống 0,199, tăng độ trung thực NLI từ 0,633 lên 0,958, nâng EM/F1 trên Wikipedia từ
+0,094/0,274 lên 0,516/0,606 và giảm thời gian phản hồi từ 12,4 xuống 6,4 giây trên GPU T4. Chấm tay 100 mẫu cho thấy
+tỉ lệ ảo giác trên câu đã trả lời giảm từ 38,6\% xuống 8,0\%. Đổi lại, QLoRA từ chối nhầm nhiều hơn ở miền luật
+(0,416 so với 0,056), tập trung ở câu hỏi có/không và điều luật dài bị chia đoạn.
 \end{abstract}
 
 % ======================================================================
@@ -77,7 +75,7 @@ xu hướng trả lời bừa \citep{ji2023hallucination}.
 Đóng góp chính của nhóm:
 (1) một kho tài liệu đa miền 121.234 đoạn với cách chia tập chống rò rỉ giữa train, val và test;
 (2) so sánh bốn cấp độ truy hồi (BM25, dense zero-shot và DPR tự huấn luyện, hybrid RRF, reranker) trên từng miền
-\cho{kết luận chính về truy hồi (TV2)};
+(hybrid RRF vượt BM25 ở cả hai miền, và reranker đạt MRR@10 cao nhất: 0,869 ở Wikipedia, 0,825 ở miền luật);
 (3) mô hình đọc hiểu trích xuất với hậu xử lý kiểu SQuAD 2.0 và ngưỡng từ chối tự cài
 (PhoBERT có tách từ vượt XLM-R 7,8 điểm F1);
 (4) tinh chỉnh QLoRA với dữ liệu dạy từ chối, kèm bộ đánh giá ảo giác gồm chỉ số tự động, độ trung thực NLI và 100
@@ -96,7 +94,9 @@ trên văn bản gốc.
 \paragraph{Truy hồi.} BM25 \citep{robertson2009bm25} là phương pháp thưa dựa trên tần suất từ. DPR
 \citep{karpukhin2020dpr} học bi-encoder bằng hàm mất mát tương phản với in-batch negatives. BGE-M3
 \citep{chen2024bgem3} là mô hình embedding đa ngôn ngữ dùng được ngay cho tiếng Việt. Reciprocal Rank Fusion
-\citep{cormack2009rrf} gộp nhiều danh sách xếp hạng chỉ dựa trên thứ hạng. \cho{TV2 bổ sung reranker nếu trích dẫn}
+\citep{cormack2009rrf} gộp nhiều danh sách xếp hạng chỉ dựa trên thứ hạng. Với bước xếp hạng lại, cross-encoder
+\citep{nogueira2019reranking} mã hóa đồng thời cặp câu hỏi--đoạn văn để nắm tương tác mức token, cho độ chính xác
+cao hơn bi-encoder nhưng tốn thời gian suy luận hơn nên chỉ áp dụng trên tập ứng viên nhỏ.
 
 \paragraph{RAG, tinh chỉnh hiệu quả và ảo giác.} RAG \citep{lewis2020rag} kết hợp bộ truy hồi với bộ sinh. LoRA
 \citep{hu2022lora} chỉ huấn luyện ma trận hạng thấp cộng vào trọng số gốc; QLoRA \citep{dettmers2023qlora} làm điều
@@ -141,14 +141,41 @@ Hình~\ref{fig:arch} tóm tắt hệ thống. Mọi phân hệ giao tiếp qua h
 \label{sec:retrieval}
 
 Kho gồm đoạn văn của UIT-ViQuAD 2.0, 5.000 bài Wikipedia tiếng Việt khác làm nhiễu (đã loại các bài trùng tiêu đề
-với ViQuAD) và văn bản luật của bộ Zalo Legal. Văn bản dài được cắt thành cửa sổ 384 âm tiết, chồng lấp 50 âm tiết.
-Bốn cấp độ truy hồi:
-(i) BM25 tự cài trên âm tiết và trên từ đã tách;
-(ii) dense: BGE-M3 zero-shot \citep{chen2024bgem3} và bi-encoder tự huấn luyện kiểu DPR \citep{karpukhin2020dpr};
-(iii) hybrid gộp BM25 và dense bằng RRF \citep{cormack2009rrf};
-(iv) reranker cross-encoder chấm lại các ứng viên của hybrid.
-\cho{TV2: công thức BM25 (tham số $k_1$, $b$), hàm mất mát InfoNCE của DPR và cách lấy hard negative, công thức RRF
-(hằng số), mô hình reranker và số ứng viên; siêu tham số huấn luyện DPR}
+với ViQuAD) và văn bản luật của bộ Zalo Legal. Văn bản dài được cắt thành cửa sổ 384 âm tiết, chồng lấp 50 âm tiết,
+giữ tiêu đề gốc trên từng đoạn để ghép khi lập chỉ mục. Bốn cấp độ truy hồi:
+
+\paragraph{BM25 (tự cài).} Dùng Okapi BM25 với Robertson--Zaragoza IDF trên âm tiết hoặc từ đã tách:
+\begin{equation}
+\begin{aligned}
+  \text{BM25}(q, d) &= \sum_{t \in q} \text{IDF}(t) \\
+  &\quad \cdot \frac{f(t, d)(k_1 + 1)}{f(t, d) + k_1\!\left(1 - b + b \frac{|d|}{\text{avgdl}}\right)},
+\end{aligned}
+\end{equation}
+với $\text{IDF}(t) = \ln\!\left(1 + \frac{N - n_t + 0{,}5}{n_t + 0{,}5}\right)$, $k_1 = 1{,}5$ và $b = 0{,}75$.
+
+\paragraph{Dense và DPR (tự cài vòng lặp huấn luyện).} Nhánh zero-shot dùng BGE-M3 \citep{chen2024bgem3} cùng FAISS
+\texttt{IndexFlatIP} trên vector chuẩn hóa $L_2$. Nhánh DPR \citep{karpukhin2020dpr} dùng hai encoder độc lập khởi tạo
+từ PhoBERT-base-v2 (mean pooling, chuẩn hóa $L_2$), tối ưu hàm mất mát InfoNCE với nhiệt độ $\tau = 0{,}05$ trên độ
+tương đồng cosine $s(q, p) = \langle \hat{q}, \hat{p} \rangle$:
+\begin{equation}
+\begin{aligned}
+  \mathcal{L}_{\text{InfoNCE}} &= -\frac{1}{B} \sum_{i=1}^{B}
+  \log \frac{e^{s(q_i, p_i^+)/\tau}}{Z_i}, \\
+  Z_i &= \sum_{j \in \mathcal{N}_{\text{ib}}(i)} e^{s(q_i, p_j^+)/\tau}
+       + \sum_{m=1}^{M} e^{s(q_i, p_{i,m}^-)/\tau},
+\end{aligned}
+\end{equation}
+trong đó $\mathcal{N}_{\text{ib}}(i)$ là tập in-batch negatives đã che các đoạn đồng-positive ($p_j^+ \in R_i$), còn
+$M = 2$ hard negatives $p_{i,m}^-$ lấy từ top-30 BM25 (ưu tiên cùng miền, loại bỏ đoạn dương tính và toàn bộ đoạn
+thuộc tập val/test để chống rò rỉ).
+
+\paragraph{Hybrid RRF và Reranker.} Hybrid (tự cài) gộp top-50 ứng viên từ BM25 và BGE-M3 theo thứ hạng $r$ bằng
+Weighted RRF \citep{cormack2009rrf}:
+\begin{equation}
+  \text{RRF}(d) = \frac{w_{\text{BM25}}}{k_{\text{rrf}} + r_{\text{BM25}}(d)} + \frac{w_{\text{dense}}}{k_{\text{rrf}} + r_{\text{dense}}(d)},
+\end{equation}
+với $k_{\text{rrf}} = 60$, $w_{\text{BM25}} = w_{\text{dense}} = 0{,}5$. Cấp độ 4 dùng cross-encoder
+\texttt{BAAI/bge-reranker-v2-m3} chấm lại top-50 ứng viên của hybrid (\texttt{max\_len} 512, \texttt{fp16}, batch 32).
 
 \subsection{Reader trích xuất}
 \label{sec:reader}
@@ -157,16 +184,25 @@ Câu hỏi và đoạn văn được ghép thành \texttt{<s> Q </s></s> C </s>}
 hai logit $a_i$ (bắt đầu) và $b_i$ (kết thúc); hàm mất mát là trung bình cross-entropy của vị trí bắt đầu và kết
 thúc đúng. Câu không có đáp án được gán nhãn $(0, 0)$, tức token \texttt{<s>}.
 
-\paragraph{Tách từ và cửa sổ trượt.} PhoBERT cần văn bản đã tách từ (mô hình gốc dùng VnCoreNLP \citep{vu2018vncorenlp}, nhóm dùng underthesea), làm thay
-đổi vị trí ký tự, nên vị trí đáp án được căn lại hai chiều giữa văn bản gốc, văn bản tách từ và token con. Đoạn dài
-hơn \texttt{max\_len} được chia thành các cửa sổ chồng lấp \texttt{stride} token; cửa sổ không chứa trọn đáp án gán
-nhãn $(0, 0)$. \cho{TV2: thuật toán căn vị trí, tỉ lệ mẫu căn thành công / lệch ranh giới, cách chia ViQuAD (T031--T033)}
+\paragraph{Tách từ và cửa sổ trượt.} PhoBERT cần văn bản đã tách từ (mô hình gốc dùng VnCoreNLP \citep{vu2018vncorenlp},
+nhóm dùng underthesea), làm thay đổi vị trí ký tự nên nhóm tự cài thuật toán căn hai chuỗi trong $O(|\text{raw}| + |\text{seg}|)$:
+chuẩn hóa NFC theo từng cụm ký tự gốc cùng dấu kết hợp, rồi duyệt hai con trỏ trên văn bản gốc (bỏ khoảng trắng) và
+văn bản tách từ, bỏ qua ký tự chèn (\texttt{\_}, khoảng trắng) và nhìn trước tối đa 3 ký tự để đồng bộ lại khi bộ tách
+từ đổi hoặc bỏ ký tự. Từ bảng ánh xạ hai chiều này, đáp án được đổi tọa độ $\text{raw} \to \text{segmented} \to \text{token}$,
+còn offset token được đổi ngược về văn bản gốc để cắt nguyên văn đáp án; nếu vị trí gốc lệch thì tìm lại đáp án gần
+nhất, và nếu rơi vào giữa từ ghép hoặc token con thì mở rộng ra token chạm vào. Trên toàn bộ 19.238 câu có đáp án của
+train (17.144) và val (2.094), 100\% mẫu căn thành công (0 mẫu lỗi), trong đó 0,8\% (154 mẫu) phải tìm lại vị trí và
+3,6\% (686 mẫu) lệch ranh giới từ/token (trên XLM-R là 4,1\%, 797 mẫu). Đoạn dài hơn \texttt{max\_len} được chia thành
+các cửa sổ chồng lấp \texttt{stride} token; cửa sổ không chứa trọn đáp án gán nhãn $(0, 0)$. Về chia tập ViQuAD, nhóm
+tách 10\% số bài của \texttt{train.jsonl} gốc (13/138 bài, \texttt{seed=42}) theo tiêu đề chuẩn hóa NFC dùng chung với
+phân hệ truy hồi làm val nội bộ và giữ nguyên \texttt{validation.jsonl} gốc (19 bài) làm test; kiểm tra tự động xác
+nhận 0 tiêu đề và 0 ngữ cảnh trùng giữa ba tập.
 
 \paragraph{Hậu xử lý và ngưỡng từ chối (tự cài).} Trong mỗi cửa sổ, điểm của span $(i, j)$ là $a_i + b_j$, chỉ xét
 token thuộc đoạn văn, $i \le j$ và $j - i + 1 \le$ \texttt{max\_answer\_len}, lấy \texttt{n\_best} chỉ số tốt nhất
 mỗi phía. Gộp các cửa sổ của cùng một câu hỏi:
 \begin{equation}
-  s_{\text{best}} = \max_{w} \max_{(i,j) \in w} (a_i + b_j), \quad s_{\text{null}} = \min_{w} (a_0 + b_0),
+  s_{\text{best}} = \max_{w} \max_{(i,j) \in w} (a_i + b_j),\; s_{\text{null}} = \min_{w} (a_0 + b_0),
 \end{equation}
 và $\Delta = s_{\text{null}} - s_{\text{best}}$. Mô hình trả lời span tốt nhất khi $\Delta \le \tau_{\text{null}}$, ngược
 lại trả lời ``không có đáp án''. $\tau_{\text{null}}$ được dò trên tập val nội bộ để cực đại F1 toàn tập và giữ
@@ -239,6 +275,8 @@ từng tệp nằm trong \texttt{docs/attribution.md} của repo.
 \begin{table}[t]
 \centering
 \small
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lrrr}
 \toprule
 & Train & Val & Test \\
@@ -249,7 +287,7 @@ Luật (Zalo Legal), câu hỏi & 2.168 & 240 & 764 \\
 \multicolumn{4}{l}{Kho: 4.726 đoạn ViQuAD, 32.759 đoạn nhiễu (5.000 bài),} \\
 \multicolumn{4}{l}{\quad 83.749 đoạn luật; tổng 121.234 đoạn} \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \caption{Dữ liệu. Test của ViQuAD là tập \texttt{validation} gốc; val nội bộ là 10\% số bài của train, chia theo bài
 viết. Đã loại 24 câu luật trùng giữa train và test.}
 \label{tab:data}
@@ -272,13 +310,17 @@ PhoBERT-base-v2 (cửa sổ 256 token, chồng lấp 64) và XLM-R base (384, 12
 rate $3 \cdot 10^{-5}$, warmup 10\%, weight decay 0,01, batch hiệu dụng 16, fp16; đánh giá trên val nội bộ mỗi 500
 bước, giữ checkpoint có F1 cao nhất và dò $\tau_{\text{null}}$ trên lưới $-6$ đến $6$, bước 0,5 (cả hai chọn
 $-0{,}5$). Huấn luyện mất 17 phút (PhoBERT) và 25 phút (XLM-R), VRAM đỉnh 3,3 GB và 5,6 GB.
-\textbf{DPR}: \cho{TV2}.
+\textbf{DPR}: \texttt{vinai/phobert-base-v2} (hai nhánh độc lập, văn bản tách từ, \texttt{max\_len} 256), 1 epoch trên
+$\sim$19,3 nghìn câu có nhãn dương của cả hai miền, 2 BM25 hard negatives/mẫu, micro-batch 16, tích lũy gradient 4 bước
+(batch hiệu dụng 64), learning rate $2 \cdot 10^{-5}$, warmup 10\%, weight decay 0,01, $\tau = 0{,}05$, fp16; VRAM đỉnh
+9,48 GB, mất khoảng 10--15 phút trên T4, loss trung bình cuối 0,606.
 
 \subsection{Kết quả truy hồi}
 
 \begin{table}[t]
 \centering
 \small
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{llccc}
 \toprule
 Miền & Phương pháp & R@5 & R@10 & MRR@10 \\
@@ -302,14 +344,25 @@ top-$k$; một điều luật thường gồm nhiều đoạn nên R@$k$ ở mi�
 \label{tab:retrieval}
 \end{table}
 
-Bảng~\ref{tab:retrieval} so sánh bốn cấp độ truy hồi. \cho{TV2: nhận xét BM25 so với dense trên từng miền, hybrid
-và reranker có vượt BM25 về R@10 và MRR@10 trên cả hai miền không, DPR tự huấn luyện so với BGE-M3}
+Bảng~\ref{tab:retrieval} so sánh bốn cấp độ truy hồi. BGE-M3 zero-shot vượt BM25 trên cả hai miền, rõ nhất ở miền luật
+(R@10 tăng 10,6 điểm, từ 0,620 lên 0,726; MRR@10 tăng 6,4 điểm), nơi câu hỏi người dùng thường diễn đạt khác thuật ngữ
+trong điều luật. Thay tách âm tiết bằng tách từ trong BM25 giúp cải thiện miền luật (R@10 đạt 0,653, MRR@10 đạt 0,654)
+và gần tương đương ở Wikipedia (0,813/0,672), nhưng vẫn thấp hơn BGE-M3. Hybrid RRF vượt BM25 rõ rệt về cả R@10 và
+MRR@10 trên hai miền (Wikipedia: +7,8 điểm R@10, +5,8 điểm MRR@10; luật: +10,6 và +8,9 điểm); riêng ở miền luật, R@10
+ngang BGE-M3 nhưng MRR@10 tăng từ 0,708 lên 0,733 nhờ BM25 kéo các đoạn khớp tên riêng và số hiệu điều luật lên đầu.
+Cross-encoder reranker đạt cao nhất ở mọi chỉ số (Wikipedia: R@10 0,943, MRR@10 0,869; luật: 0,763 và 0,825), đổi lại
+độ trễ tăng từ 92,6 ms/câu của hybrid lên 1,26 giây/câu (so với 11,6 ms/câu của BM25). DPR tự huấn luyện chưa vượt được
+BGE-M3 zero-shot và thấp hơn BM25 ở đa số chỉ số (chỉ nhỉnh nhẹ ở R@10 miền luật: 0,627 so với 0,620), do mới huấn
+luyện 1 epoch với micro-batch 16 (ít in-batch negatives) và giới hạn \texttt{max\_len} 256 của PhoBERT làm cắt bớt đoạn
+dài 384 âm tiết, trong khi BGE-M3 được tiền huấn luyện tương phản đa ngôn ngữ quy mô lớn với \texttt{max\_len} 512.
 
 \subsection{Kết quả Extractive QA}
 
 \begin{table}[t]
 \centering
 \small
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lcccccc}
 \toprule
 & \multicolumn{2}{c}{Toàn tập} & \multicolumn{2}{c}{Có đ.án} & \multicolumn{2}{c}{Không đ.án} \\
@@ -318,7 +371,7 @@ Mô hình & EM & F1 & EM & F1 & EM & F1 \\
 XLM-R (không tách từ) & 0,511 & 0,601 & 0,513 & 0,642 & 0,507 & 0,507 \\
 PhoBERT (tách từ) & \textbf{0,593} & \textbf{0,679} & \textbf{0,565} & \textbf{0,689} & \textbf{0,655} & \textbf{0,655} \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \caption{Extractive QA trên đoạn cho sẵn, tập test ViQuAD 2.0 (3.814 câu); $\tau_{\text{null}}$ dò trên val nội bộ.}
 \label{tab:qa}
 \end{table}
@@ -380,6 +433,8 @@ cần một đoạn có $\Delta \le \tau_{\text{null}}$ là trả lời (mục~\
 \begin{table}[t]
 \centering
 \small
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lccc}
 \toprule
 Chỉ số ($k = 1$) & Zero-shot & QLoRA 30\% & QLoRA 20\% \\
@@ -391,7 +446,7 @@ F1 (câu có đáp án) & 0,345 & 0,782 & \textbf{0,802} \\
 Số từ / câu trả lời & 32,9 & 9,0 & 9,3 \\
 Giây / câu & 4,89 & \textbf{2,13} & 2,28 \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \caption{Val nội bộ, 300 câu (217 có đáp án, 83 không), ngữ cảnh gồm đoạn gốc và $k - 1$ đoạn nhiễu (truy hồi hoàn
 hảo). Cột cuối là ablation giảm mẫu từ chối trong dữ liệu tinh chỉnh từ 30\% xuống 20\%.}
 \label{tab:val}
@@ -415,6 +470,7 @@ núm điều chỉnh đánh đổi giữa hai loại lỗi. Nhóm chọn 30\% v�
 \begin{table}[t]
 \centering
 \small
+\setlength{\tabcolsep}{4.5pt}
 \begin{tabular}{llcc}
 \toprule
 Miền & Hệ thống & Có đoạn vàng & Trượt đoạn vàng \\
@@ -601,7 +657,10 @@ liệu tinh chỉnh. Phân tích lỗi cho thấy ở Wikipedia, gần một n�
 đoạn. Reader PhoBERT có tách từ vượt XLM-R 7,8 điểm F1 trên ViQuAD 2.0; trong RAG, reader này nhanh nhất và có
 EM/F1 ngang QLoRA nhưng trả lời bừa nhiều gấp đôi và từ chối nhầm 67\% câu luật. Tăng số đoạn ngữ cảnh lên 10 đưa
 thêm đoạn vàng vào ngữ cảnh nhưng chỉ tăng ít tỉ lệ chứa đáp án, một phần vì các đoạn nhiễu làm giảm độ chính xác.
-\cho{kết luận về truy hồi (TV2)} Hướng phát triển: bổ sung dữ liệu tinh chỉnh miền luật và câu hỏi
+Về truy hồi, kết hợp BM25 và BGE-M3 bằng hybrid RRF vượt BM25 trên cả hai miền (R@10 đạt 0,891 ở Wikipedia và 0,726 ở
+miền luật), còn cross-encoder reranker đẩy MRR@10 lên 0,869 và 0,825 với đánh đổi thời gian suy luận; DPR tự huấn
+luyện từ PhoBERT sau 1 epoch chưa vượt được BGE-M3 zero-shot do hạn chế về độ dài đầu vào và số lượng mẫu âm trong lô.
+Hướng phát triển: bổ sung dữ liệu tinh chỉnh miền luật và câu hỏi
 có/không, giữ phần đầu khoản (mức phạt) trong từng đoạn khi chia điều luật dài, và dùng reranker để tăng tỉ lệ đoạn đúng
 trong ngữ cảnh.
 

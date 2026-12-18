@@ -57,3 +57,6 @@ runs/
 .env
 .DS_Store
 *.docx
+
+# Nhật ký dùng AI chi tiết chỉ giữ ở máy
+docs/ai-usage.md

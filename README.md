@@ -104,7 +104,10 @@ python scripts/train_dpr.py
 
 **Trọng số đã huấn luyện (công khai):**
 - **Adapter QLoRA** (LoRA `r = 16` trên `q/k/v/o_proj`, 30% mẫu từ chối): [Kaggle: huyhung1110/qwen3-4b-qlora-adapter-30](https://www.kaggle.com/datasets/huyhung1110/qwen3-4b-qlora-adapter-30) (kèm `data/qlora_train.jsonl`). Trỏ `lora.adapter_dir` (hoặc `adapter_dir` của demo) tới thư mục `checkpoints/qlora` chứa `adapter_config.json`.
-- **Bi-encoder DPR** (`vinai/phobert-base-v2`, 2 encoder độc lập): [Google Drive (`checkpoints/dpr/`)](https://drive.google.com/drive/folders/1a7Jk2Ds8etztqkeNAqWE8FhJ3CuIj8cL). Trỏ `dpr.checkpoint_dir` tới thư mục này.
+- **Bi-encoder DPR, reader PhoBERT và reader XLM-R**: cùng một thư mục [Google Drive](https://drive.google.com/drive/folders/1a7Jk2Ds8etztqkeNAqWE8FhJ3CuIj8cL), gồm 3 tệp:
+  - `us1_dpr_checkpoint.zip`: Bi-encoder DPR (`vinai/phobert-base-v2`, 2 encoder độc lập). Giải nén rồi trỏ `dpr.checkpoint_dir` tới thư mục này.
+  - `us2_qa_phobert_checkpoint.zip`: reader PhoBERT (có `qa_meta.json` chứa ngưỡng τ_null và cửa sổ trượt). Giải nén vào `checkpoints/qa-phobert` (`reader.checkpoint_dir` trong `configs/qa_phobert.yaml`), hoặc trỏ `extractive_checkpoint_dir` của demo tới thư mục này.
+  - `us2_qa_xlmr_checkpoint.zip`: reader XLM-R, dùng tương tự với `configs/qa_xlmr.yaml`.
 
 ## Đánh giá
 
@@ -162,4 +165,4 @@ python scripts/run_demo.py
 
 ## Khai báo sử dụng công cụ AI
 
-Nhật ký dùng công cụ AI theo ngày, thành viên, việc và tệp bị ảnh hưởng: [docs/ai-usage.md](docs/ai-usage.md). Phân định phần tự cài đặt và phần dùng thư viện, nguồn mô hình và dữ liệu: [docs/attribution.md](docs/attribution.md).
+Nhóm dùng trợ lý AI lập trình để hỗ trợ viết mã, viết kiểm thử, rà soát và soạn tài liệu; mọi thay đổi được thành viên phụ trách rà soát và chạy kiểm thử trước khi commit. Phân định phần tự cài đặt và phần dùng thư viện, nguồn mô hình và dữ liệu: [docs/attribution.md](docs/attribution.md).

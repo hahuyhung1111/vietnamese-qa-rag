@@ -20,6 +20,8 @@
   \usepackage{graphicx}
   \usepackage{tikz}
   \usetikzlibrary{positioning, arrows.meta}
+  \usepackage{pgfplots}
+  \pgfplotsset{compat=1.18}
 
   \title{Hỏi đáp tiếng Việt trên kho tài liệu đa miền:\\
   từ Extractive QA đến Retrieval-Augmented Generation}
@@ -527,41 +529,51 @@
 
   \subsection{Số đoạn ngữ cảnh $k$}
 
-  \begin{table}[t]
+  \begin{figure*}[t]
   \centering
-  \small
-  \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{llcccc}
-  \toprule
-  Chỉ số & Hệ thống & $k=1$ & $k=3$ & $k=5$ & $k=10$ \\
-  \midrule
-  \multirow{2}{*}{Đoạn vàng} & Wiki & 0,594 & 0,710 & 0,779 & 0,848 \\
-  & Luật & 0,667 & 0,863 & 0,897 & 0,943 \\
-  \midrule
-  \multirow{3}{*}{Chứa đ.án} & Extractive & 0,419 & 0,461 & 0,498 & 0,525 \\
-  & Zero-shot & 0,512 & 0,548 & 0,567 & 0,581 \\
-  & QLoRA & 0,438 & 0,433 & 0,442 & 0,452 \\
-  \midrule
-  \multirow{3}{*}{Trả lời bừa} & Extractive & 0,229 & 0,361 & 0,422 & 0,446 \\
-  & Zero-shot & 0,614 & 0,699 & 0,675 & 0,723 \\
-  & QLoRA & 0,145 & 0,145 & 0,145 & 0,169 \\
-  \midrule
-  \multirow{3}{*}{\shortstack[l]{Từ chối\\nhầm (luật)}} & Extractive & 0,760 & 0,683 & 0,663 & 0,640 \\
-  & Zero-shot & 0,177 & 0,070 & 0,060 & 0,040 \\
-  & QLoRA & 0,470 & 0,433 & 0,417 & 0,460 \\
-  \midrule
-  \multirow{2}{*}{Giây/câu} & Zero-shot & 7,1 & 9,9 & 12,3 & 17,3 \\
-  & QLoRA & 3,4 & 4,8 & 6,4 & 7,4 \\
-  \bottomrule
-  \end{tabular}
-  \caption{Khảo sát số đoạn $k$ trên 300 câu mỗi miền (tập con của tập ở Bảng~\ref{tab:rag}, cùng truy hồi hybrid).
-  Đoạn vàng: tỉ lệ câu có đáp án mà top-$k$ chứa đoạn được gán nhãn. Chứa đáp án và trả lời bừa tính trên Wikipedia.
-  Extractive RAG mất dưới 0,25 giây/câu ở mọi $k$.}
-  \label{tab:k}
-  \end{table}
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}
+  \pgfplotsset{
+    kplot/.style={width=5.9cm, height=3.6cm, xtick={1,3,5,10}, xmin=0, xmax=11, xlabel={$k$},
+      ymin=0, ymax=1, ytick={0,0.2,0.4,0.6,0.8,1},
+      /pgf/number format/use comma, yticklabel style={/pgf/number format/fixed, /pgf/number format/precision=1},
+      label style={font=\footnotesize}, tick label style={font=\scriptsize}, title style={font=\footnotesize},
+      legend style={font=\scriptsize, fill=white, fill opacity=0.85, text opacity=1, draw=none},
+      grid=major, grid style={gray!25}, every axis plot/.append style={thick, mark size=1.6pt}},
+    ext/.style={green!50!black, mark=square*},
+    zs/.style={blue!80!black, mark=*},
+    ql/.style={red!80!black, mark=triangle*},
+    gold/.style={black!70, dashed, mark=o}}
+  \begin{axis}[kplot, name=a, title={(a) Chứa đáp án, Wikipedia},
+      legend style={at={(0.02,0.98)}, anchor=north west}]
+    \addplot[gold] coordinates {(1,0.594) (3,0.710) (5,0.779) (10,0.848)};
+    \addplot[ext] coordinates {(1,0.419) (3,0.461) (5,0.498) (10,0.525)};
+    \addplot[zs] coordinates {(1,0.512) (3,0.548) (5,0.567) (10,0.581)};
+    \addplot[ql] coordinates {(1,0.438) (3,0.433) (5,0.442) (10,0.452)};
+    \legend{Đoạn vàng trong top-$k$, Extractive, Zero-shot, QLoRA}
+  \end{axis}
+  \begin{axis}[kplot, name=b, at={(a.east)}, anchor=west, xshift=0.9cm, title={(b) Trả lời bừa, Wikipedia $\downarrow$}]
+    \addplot[ext] coordinates {(1,0.229) (3,0.361) (5,0.422) (10,0.446)};
+    \addplot[zs] coordinates {(1,0.614) (3,0.699) (5,0.675) (10,0.723)};
+    \addplot[ql] coordinates {(1,0.145) (3,0.145) (5,0.145) (10,0.169)};
+  \end{axis}
+  \begin{axis}[kplot, name=c, at={(b.east)}, anchor=west, xshift=0.9cm, title={(c) Từ chối nhầm, luật $\downarrow$},
+      legend style={at={(0.98,0.5)}, anchor=east}]
+    \addplot[gold] coordinates {(1,0.667) (3,0.863) (5,0.897) (10,0.943)};
+    \addplot[ext] coordinates {(1,0.760) (3,0.683) (5,0.663) (10,0.640)};
+    \addplot[zs] coordinates {(1,0.177) (3,0.070) (5,0.060) (10,0.040)};
+    \addplot[ql] coordinates {(1,0.470) (3,0.433) (5,0.417) (10,0.460)};
+    \legend{Đoạn vàng trong top-$k$}
+  \end{axis}
+  \end{tikzpicture}}
+  \caption{Khảo sát số đoạn $k \in \{1, 3, 5, 10\}$ trên 300 câu mỗi miền (tập con của tập ở Bảng~\ref{tab:rag}, cùng
+  truy hồi hybrid), cùng màu cho mỗi hệ thống ở cả ba hình. Đoạn vàng: tỉ lệ câu có đáp án mà top-$k$ chứa đoạn được
+  gán nhãn. Extractive RAG mất dưới 0,25 giây/câu ở mọi $k$.}
+  \label{fig:k}
+  \end{figure*}
 
   Tăng $k$ từ 1 lên 10 đưa đoạn vàng vào ngữ cảnh của 84,8\% câu Wikipedia có đáp án, thay vì 59,4\%
-  (Bảng~\ref{tab:k}), nhưng tỉ lệ chứa đáp án chỉ tăng 6,9 điểm với zero-shot, 10,6 điểm với reader trích xuất và 1,4
+  (Hình~\ref{fig:k}a), nhưng tỉ lệ chứa đáp án chỉ tăng 6,9 điểm với zero-shot, 10,6 điểm với reader trích xuất và 1,4
   điểm với QLoRA. Một phần nguyên nhân là đoạn nhiễu. Xét riêng 129 câu có đoạn vàng ở hạng 1, tức có đoạn vàng ở mọi
   $k$, tỉ lệ chứa đáp án giảm dần khi thêm đoạn: zero-shot từ 0,814 xuống 0,760, QLoRA từ 0,721 xuống 0,628, reader từ
   0,690 xuống 0,651. Kết quả này khớp với nhận xét của \citet{liu2024lost} rằng mô hình ngôn ngữ dùng ngữ cảnh dài kém
@@ -693,6 +705,11 @@
   \paragraph{Khai báo sử dụng công cụ AI.} Nhóm dùng trợ lý AI lập trình để hỗ trợ viết mã, viết kiểm thử, rà soát và
   soạn tài liệu; mọi thay đổi được thành viên phụ trách rà soát và chạy kiểm thử trước khi commit. Nhật ký chi tiết theo
   ngày, thành viên, việc và tệp bị ảnh hưởng nằm trong \texttt{docs/ai-usage.md} của repo.
+
+  \paragraph{Mã nguồn, nhật ký huấn luyện và trọng số.} Mã nguồn: \url{https://github.com/hahuyhung1111/vietnamese-qa-rag};
+  nhật ký huấn luyện Weights \& Biases: \url{https://wandb.ai/hahuyhung1111-vnu-university-of-engineering-and-technology/vietnamese-qa-rag};
+  trọng số công khai gồm adapter QLoRA (\url{https://www.kaggle.com/datasets/huyhung1110/qwen3-4b-qlora-adapter-30})
+  và checkpoint Bi-encoder DPR (\url{https://drive.google.com/drive/folders/1a7Jk2Ds8etztqkeNAqWE8FhJ3CuIj8cL}).
 
   \bibliography{references}
 

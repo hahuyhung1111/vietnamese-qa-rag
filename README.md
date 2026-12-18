@@ -78,7 +78,7 @@ python scripts/build_corpus.py --config configs/corpus.yaml
 
 ## Huấn luyện
 
-Mọi siêu tham số nằm trong `configs/*.yaml`; ghi đè từng giá trị bằng `--override a.b=value`. Huấn luyện chạy trên Kaggle hoặc Colab (GPU T4), log lên Weights & Biases.
+Mọi siêu tham số nằm trong `configs/*.yaml`; ghi đè từng giá trị bằng `--override a.b=value`. Huấn luyện chạy trên Kaggle hoặc Colab (GPU T4), log công khai trên [Weights & Biases (`vietnamese-qa-rag`)](https://wandb.ai/hahuyhung1111-vnu-university-of-engineering-and-technology/vietnamese-qa-rag).
 
 **QLoRA cho Qwen3-4B** (cấu hình `configs/generation_qlora.yaml`; trên Kaggle dùng `notebooks/03_train_qlora.ipynb`):
 
@@ -102,7 +102,9 @@ python scripts/train_qa.py --config configs/qa_xlmr.yaml
 python scripts/train_dpr.py
 ```
 
-**Trọng số đã huấn luyện:** adapter QLoRA (LoRA r = 16 trên `q/k/v/o_proj`, 30% mẫu từ chối) tải tại [Kaggle: huyhung1110/qwen3-4b-qlora-adapter-30](https://www.kaggle.com/datasets/huyhung1110/qwen3-4b-qlora-adapter-30) (kèm `data/qlora_train.jsonl` dùng để huấn luyện). Trỏ `lora.adapter_dir` (hoặc `adapter_dir` của demo) tới thư mục `checkpoints/qlora` chứa `adapter_config.json`.
+**Trọng số đã huấn luyện (công khai):**
+- **Adapter QLoRA** (LoRA `r = 16` trên `q/k/v/o_proj`, 30% mẫu từ chối): [Kaggle: huyhung1110/qwen3-4b-qlora-adapter-30](https://www.kaggle.com/datasets/huyhung1110/qwen3-4b-qlora-adapter-30) (kèm `data/qlora_train.jsonl`). Trỏ `lora.adapter_dir` (hoặc `adapter_dir` của demo) tới thư mục `checkpoints/qlora` chứa `adapter_config.json`.
+- **Bi-encoder DPR** (`vinai/phobert-base-v2`, 2 encoder độc lập): [Google Drive (`checkpoints/dpr/`)](https://drive.google.com/drive/folders/1a7Jk2Ds8etztqkeNAqWE8FhJ3CuIj8cL). Trỏ `dpr.checkpoint_dir` tới thư mục này.
 
 ## Đánh giá
 
@@ -139,7 +141,7 @@ python scripts/run_demo.py --override use_mock_fallback=true corpus_path=tests/f
 python scripts/run_demo.py
 ```
 
-Để chạy Demo live trên GPU Kaggle kèm link công khai Cloudflare (`trycloudflare`), dùng `notebooks/06_demo_chainlit.ipynb`.
+Để chạy Demo live trên GPU Kaggle kèm link công khai (`ngrok` khi có `NGROK_AUTHTOKEN`, hoặc Cloudflare `trycloudflare`), dùng `notebooks/06_demo_chainlit.ipynb` (hỗ trợ chuyển trực tiếp 3 chế độ `generative`, `zero_shot`, `extractive`).
 
 ## Tái tạo kết quả
 

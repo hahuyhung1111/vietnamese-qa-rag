@@ -102,7 +102,6 @@ def make_provider(
                 "Chưa có src/retrieval/bm25.py (T018). Tạm thời chạy với "
                 "--override qlora_data.distractor_source=random"
             )
-        # TODO(T018): sửa dòng khởi tạo theo chữ ký thật của BM25Retriever khi Duy viết xong.
         retriever = BM25Retriever([corpus[cid] for cid in pool_ids])
         return qd.RetrieverDistractors(retriever)
     sys.exit(f"qlora_data.distractor_source không hợp lệ: {source!r} (chọn 'bm25' hoặc 'random')")

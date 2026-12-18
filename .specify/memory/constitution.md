@@ -33,7 +33,7 @@ Removed sections: không có
 
 Templates / tài liệu:
   ✅ .specify/templates/{plan,spec,tasks}-template.md: không nhắc tên thành viên, không cần sửa
-  ✅ .claude/skills/speckit-*/SKILL.md: không nhắc tên thành viên, không cần sửa
+  ✅ các tệp lệnh Spec Kit (speckit-*): không nhắc tên thành viên, không cần sửa
   ✅ specs/001-vietnamese-qa-rag/tasks.md: Phase 4 đã chia lại (thêm T075)
   ✅ specs/001-vietnamese-qa-rag/plan.md: chú thích người phụ trách trong cây thư mục
   ✅ docs/phan_cong.md: ghi chú chia lại ở TV1, thêm mục nhận việc ở TV2 và TV3
@@ -97,7 +97,7 @@ Removed sections: không có
 
 Templates:
   ✅ .specify/templates/{plan,spec,tasks}-template.md: không nhắc tên thành viên, không cần sửa
-  ✅ .claude/skills/speckit-*/SKILL.md: không nhắc tên thành viên, không cần sửa
+  ✅ các tệp lệnh Spec Kit (speckit-*): không nhắc tên thành viên, không cần sửa
   ✅ docs/phan_cong.md, README.md: đã đúng (là nguồn của bản sửa này)
   ⚠ .specify/ nằm trong .gitignore: bản sửa chỉ có trên máy Hưng; Duy và Hiếu cần sửa bản
      của mình hoặc nhóm đưa constitution vào repo
@@ -128,7 +128,7 @@ Templates:
   ✅ .specify/templates/spec-template.md: không có mục bắt buộc mới, không cần sửa
   ✅ .specify/templates/tasks-template.md: task mẫu chỉ để minh họa; /speckit-tasks đọc file này
      để sinh task theo nguyên tắc, không cần sửa
-  ✅ .claude/skills/speckit-*/SKILL.md: tham chiếu generic tới .specify/memory/constitution.md,
+  ✅ các tệp lệnh Spec Kit (speckit-*): tham chiếu generic tới .specify/memory/constitution.md,
      không có tham chiếu lỗi thời
   ⚠ README.md: mới có "Cài đặt", "Dữ liệu", "Tái tạo kết quả"; còn thiếu mục "Huấn luyện" và
      "Đánh giá" (Nguyên tắc I)
